@@ -51,7 +51,7 @@ npm run preview
    ```
 
 3. 在仓库的 **Settings → Pages → Build and deployment** 中选择 **GitHub Actions**。
-4. 在 GitHub 网页的 Actions 页面新建 Node 工作流；项目无第三方依赖，因此构建步骤只需 `npm run build`，发布目录使用 `dist`。
+4. 仓库已包含 `.github/workflows/deploy-pages.yml`；推送到 `main` 后会自动构建并把 `dist` 发布到 GitHub Pages。
 
 推荐的工作流核心步骤：
 
@@ -101,6 +101,8 @@ jobs:
 
 ```text
 D:\daily-record
+├─ .github/workflows/
+│  └─ deploy-pages.yml             # GitHub Pages 自动构建与部署
 ├─ public/
 │  └─ manifest.webmanifest        # PWA 清单
 ├─ scripts/

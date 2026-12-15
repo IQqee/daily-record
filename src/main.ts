@@ -252,7 +252,7 @@ const renderDayEntries = (
       }
       if (entry.value.kind === "quantity") {
         return renderRecordChip(
-          `${section.name} ${formatEntryValue(entry, section)}`,
+          formatEntryValue(entry, section),
           section.color,
         );
       }
@@ -315,7 +315,7 @@ const renderCalendarPage = (data: AppData, today: Date): string => {
 
   const switcher =
     data.sections.length > 0
-      ? `<nav class="section-switcher" aria-label="切换记录界面">
+      ? `<nav class="section-switcher" data-scroll-key="calendar-sections" aria-label="切换记录界面">
           <div class="section-tabs">
             ${data.sections
               .map(
@@ -391,7 +391,7 @@ const renderCalendarPage = (data: AppData, today: Date): string => {
         </div>
       </header>
       ${switcher}
-      <main class="calendar-scroll">
+      <main class="calendar-scroll" data-scroll-key="calendar-main">
         <div class="calendar-content">
           ${emptyCallout}
           <div class="weekdays" aria-hidden="true">${weekdayNames
@@ -504,8 +504,11 @@ const renderDateControls = (
 
       const totalMinutes =
         entry?.value.kind === "duration" ? entry.value.totalMinutes : null;
-      const hours = totalMinutes === null ? "" : Math.floor(totalMinutes / 60);
-      const minutes = totalMinutes === null ? "" : totalMinutes % 60;
+      const hoursValue =
+        totalMinutes === null ? 0 : Math.floor(totalMinutes / 60);
+      const minutesValue = totalMinutes === null ? 0 : totalMinutes % 60;
+      const hours = hoursValue > 0 ? String(hoursValue) : "";
+      const minutes = minutesValue > 0 ? String(minutesValue) : "";
       const hoursKey = `duration-hours|${date}|${section.id}`;
       const minutesKey = `duration-minutes|${date}|${section.id}`;
       return `<section class="record-group" aria-labelledby="label-${section.id}">
@@ -531,32 +534,54 @@ const renderDateSheet = (
   data: AppData,
   date: string,
   section: Section | null,
-): string => `
-  <div class="modal-layer sheet-layer">
-    <button type="button" class="modal-backdrop" data-action="close-sheet" aria-label="关闭日期编辑"></button>
-    <section class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <header class="sheet-header">
-        <div>
-          <p class="eyebrow sheet-section-label">${
-            section
-              ? `<span class="color-dot" style="${colorVariables(section.color)}"></span>${escapeHtml(section.name)} · `
-              : ""
-          }${escapeHtml(date.slice(0, 4))}年</p>
-          <h2 id="sheet-title">${escapeHtml(formatDateHeading(date))}</h2>
-        </div>
-        <button type="button" class="icon-button" data-action="close-sheet" aria-label="关闭">${icon(
-          "close",
-        )}</button>
-      </header>
-      <div class="sheet-body">${renderDateControls(data, date, section)}</div>
-      ${
-        section
-          ? '<p class="sheet-note">更改会自动保存在这台设备上</p>'
-          : ""
-      }
-    </section>
-  </div>`;
+): string => {
+  const sheetSwitcher =
+    data.sections.length > 1
+      ? `<nav class="section-switcher sheet-section-switcher" data-scroll-key="sheet-sections" aria-label="切换记录板块">
+          <div class="section-tabs">
+            ${data.sections
+              .map(
+                (item) =>
+                  `<button type="button" class="section-tab ${
+                    item.id === section?.id ? "is-active" : ""
+                  }" data-action="select-sheet-section" data-section="${escapeHtml(
+                    item.id,
+                  )}"><span class="tab-dot" style="${colorVariables(
+                    item.color,
+                  )}"></span><span>${escapeHtml(item.name)}</span></button>`,
+              )
+              .join("")}
+          </div>
+        </nav>`
+      : "";
+  return `
+    <div class="modal-layer sheet-layer">
+      <button type="button" class="modal-backdrop" data-action="close-sheet" aria-label="关闭日期编辑"></button>
+      <section class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <header class="sheet-header">
+          <div>
+            <p class="eyebrow">${escapeHtml(date.slice(0, 4))}年</p>
+            <h2 id="sheet-title">${escapeHtml(formatDateHeading(date))}</h2>
+          </div>
+          <button type="button" class="icon-button" data-action="close-sheet" aria-label="关闭">${icon(
+            "close",
+          )}</button>
+        </header>
+        ${sheetSwitcher}
+        <div class="sheet-body" data-scroll-key="sheet-body">${renderDateControls(
+          data,
+          date,
+          section,
+        )}</div>
+        ${
+          section
+            ? '<p class="sheet-note">更改会自动保存在这台设备上</p>'
+            : ""
+        }
+      </section>
+    </div>`;
+};
 
 const renderSettingsPage = (data: AppData): string => {
   const sections =
@@ -608,7 +633,7 @@ const renderSettingsPage = (data: AppData): string => {
         <h1>设置</h1>
         <span class="header-balance" aria-hidden="true"></span>
       </header>
-      <main class="settings-scroll">
+      <main class="settings-scroll" data-scroll-key="settings-main">
         <div class="settings-content">
           <section class="settings-intro" aria-labelledby="sections-title">
             <p class="eyebrow">记录内容</p>
@@ -751,7 +776,7 @@ const renderEditor = (): string => {
           <h2 id="editor-title">${isCreating ? "新建板块" : "编辑板块"}</h2>
           <span class="header-balance" aria-hidden="true"></span>
         </header>
-        <div class="editor-body">
+        <div class="editor-body" data-scroll-key="editor-body">
           <div class="field-block">
             <label class="field-label" for="section-name">板块名称</label>
             <input id="section-name" class="text-input" type="text" maxlength="40" autocomplete="off" value="${escapeHtml(
@@ -824,12 +849,112 @@ const renderEditor = (): string => {
     </div>`;
 };
 
+const captureScrollPositions = (): Record<string, { top: number; left: number }> =>
+  Object.fromEntries(
+    [...appRoot.querySelectorAll<HTMLElement>("[data-scroll-key]")].map(
+      (element) => [
+        element.dataset.scrollKey!,
+        { top: element.scrollTop, left: element.scrollLeft },
+      ],
+    ),
+  );
+
+const restoreScrollPositions = (
+  positions: Record<string, { top: number; left: number }>,
+): void => {
+  appRoot.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((element) => {
+    const saved = positions[element.dataset.scrollKey!];
+    if (!saved) return;
+    element.scrollTop = saved.top;
+    element.scrollLeft = saved.left;
+  });
+};
+
+const syncClearButton = (
+  group: Element,
+  hasEntry: boolean,
+  date: string,
+  sectionId: string,
+): void => {
+  const title = group.querySelector<HTMLElement>(".record-group-title");
+  if (!title) return;
+  const existing = title.querySelector<HTMLButtonElement>(".clear-record");
+  if (hasEntry && !existing) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "clear-record";
+    button.dataset.action = "clear-entry";
+    button.dataset.date = date;
+    button.dataset.section = sectionId;
+    button.textContent = "清除";
+    title.append(button);
+  } else if (!hasEntry && existing) {
+    existing.remove();
+  }
+};
+
+const updateOpenSheetControls = (): void => {
+  if (!selectedDate) return;
+  const sheet = appRoot.querySelector<HTMLElement>(".bottom-sheet");
+  const data = store.snapshot();
+  const section = activeSection(data);
+  if (!sheet || !section) return;
+  const entry = getEntry(data, selectedDate, section.id);
+  if (section.mode === "subcategories") {
+    const selected = new Set(
+      entry?.value.kind === "subcategories" ? entry.value.subcategoryIds : [],
+    );
+    sheet
+      .querySelectorAll<HTMLButtonElement>(".subcategory-choice")
+      .forEach((button) => {
+        const subcategory = section.subcategories.find(
+          (item) => item.id === button.dataset.subcategory,
+        );
+        if (!subcategory) return;
+        const isSelected = selected.has(subcategory.id);
+        button.classList.toggle("is-selected", isSelected);
+        button.setAttribute("aria-pressed", String(isSelected));
+        if (isSelected) button.setAttribute("style", colorVariables(subcategory.color));
+        else button.removeAttribute("style");
+      });
+    return;
+  }
+
+  const group = sheet.querySelector<HTMLElement>(".record-group");
+  if (!group) return;
+  syncClearButton(group, Boolean(entry), selectedDate, section.id);
+  if (section.mode === "quantity") {
+    const quantity = entry?.value.kind === "quantity" ? entry.value : null;
+    const numberInput = group.querySelector<HTMLInputElement>("[data-record-quantity]");
+    const unitInput = group.querySelector<HTMLInputElement>("[data-record-unit]");
+    if (numberInput) numberInput.value = quantity ? String(quantity.value) : "";
+    if (unitInput) unitInput.value = quantity?.unit ?? section.quantityUnit;
+    return;
+  }
+  const totalMinutes =
+    entry?.value.kind === "duration" ? entry.value.totalMinutes : null;
+  const hours = totalMinutes === null ? 0 : Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes === null ? 0 : totalMinutes % 60;
+  const hoursInput = group.querySelector<HTMLInputElement>("[data-record-hours]");
+  const minutesInput = group.querySelector<HTMLInputElement>("[data-record-minutes]");
+  if (hoursInput) hoursInput.value = hours > 0 ? String(hours) : "";
+  if (minutesInput) minutesInput.value = minutes > 0 ? String(minutes) : "";
+};
+
+const refreshCalendarBehindSheet = (): void => {
+  const currentShell = appRoot.querySelector<HTMLElement>(".calendar-page");
+  if (!currentShell) return;
+  const positions = captureScrollPositions();
+  currentShell.outerHTML = renderCalendarPage(store.snapshot(), new Date());
+  restoreScrollPositions(positions);
+  updateOpenSheetControls();
+};
+
 const renderApp = (): void => {
   const data = store.snapshot();
   const today = new Date();
   const section = activeSection(data);
-  const previousCalendarScroll =
-    appRoot.querySelector<HTMLElement>(".calendar-scroll")?.scrollTop ?? 0;
+  const positions = captureScrollPositions();
   let markup =
     page === "calendar"
       ? renderCalendarPage(data, today)
@@ -839,11 +964,7 @@ const renderApp = (): void => {
   }
   if (editor) markup += renderEditor();
   appRoot.innerHTML = markup;
-  if (page === "calendar") {
-    const calendarScroll =
-      appRoot.querySelector<HTMLElement>(".calendar-scroll");
-    if (calendarScroll) calendarScroll.scrollTop = previousCalendarScroll;
-  }
+  restoreScrollPositions(positions);
   if (focusAfterRenderKey) {
     const key = focusAfterRenderKey;
     focusAfterRenderKey = null;
@@ -853,6 +974,14 @@ const renderApp = (): void => {
       );
       target?.focus({ preventScroll: true });
     });
+  }
+};
+
+const handleStoreUpdate = (): void => {
+  if (page === "calendar" && selectedDate && appRoot.querySelector(".bottom-sheet")) {
+    refreshCalendarBehindSheet();
+  } else {
+    renderApp();
   }
 };
 
@@ -1093,11 +1222,7 @@ const persistQuantity = async (input: HTMLInputElement): Promise<void> => {
     showToast("请填写单位", "error");
     return;
   }
-  const restoreKey =
-    lastPointerRecordKey && lastPointerRecordKey !== input.dataset.recordKey
-      ? lastPointerRecordKey
-      : input.dataset.recordKey;
-  focusAfterRenderKey = restoreKey ?? null;
+  focusAfterRenderKey = null;
   lastPointerRecordKey = null;
   try {
     await store.mutate((current) =>
@@ -1133,11 +1258,7 @@ const persistDuration = async (input: HTMLInputElement): Promise<void> => {
     showToast("请输入大于 0 的整小时或 0–59 分钟", "error");
     return;
   }
-  const restoreKey =
-    lastPointerRecordKey && lastPointerRecordKey !== input.dataset.recordKey
-      ? lastPointerRecordKey
-      : input.dataset.recordKey;
-  focusAfterRenderKey = restoreKey ?? null;
+  focusAfterRenderKey = null;
   lastPointerRecordKey = null;
   try {
     await store.mutate((current) =>
@@ -1232,6 +1353,12 @@ const importDataFile = async (file: File): Promise<void> => {
   }
 };
 
+const returnToCalendar = (): void => {
+  if (page !== "settings") return;
+  page = "calendar";
+  renderApp();
+};
+
 const handleClick = async (event: MouseEvent): Promise<void> => {
   const target = event.target as Element | null;
   const button = target?.closest<HTMLButtonElement>("[data-action]");
@@ -1247,15 +1374,19 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       renderApp();
       break;
     case "close-settings":
-      page = "calendar";
-      renderApp();
+      returnToCalendar();
       break;
     case "select-section":
       if (button.dataset.section) {
         activeSectionId = button.dataset.section;
         selectedDate = null;
         renderApp();
-        document.querySelector<HTMLElement>(".calendar-scroll")?.scrollTo(0, 0);
+      }
+      break;
+    case "select-sheet-section":
+      if (button.dataset.section && selectedDate) {
+        activeSectionId = button.dataset.section;
+        renderApp();
       }
       break;
     case "previous-month": {
@@ -1511,13 +1642,60 @@ appRoot.addEventListener("change", (event) => {
   }
 });
 
+appRoot.addEventListener("focusin", (event) => {
+  const target = event.target as HTMLInputElement | null;
+  if (
+    target?.matches("[data-record-hours], [data-record-minutes]") &&
+    /^0+$/.test(target.value)
+  ) {
+    target.value = "";
+  }
+});
+
+let edgeSwipe:
+  | { id: number; startX: number; startY: number }
+  | null = null;
+
+appRoot.addEventListener("touchstart", (event) => {
+  if (page !== "settings" || editor || event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  const target = event.target as Element | null;
+  if (
+    touch.clientX > 24 ||
+    target?.closest(
+      "button, input, textarea, select, label, .section-row, .color-list, [role='button']",
+    )
+  ) {
+    edgeSwipe = null;
+    return;
+  }
+  edgeSwipe = { id: touch.identifier, startX: touch.clientX, startY: touch.clientY };
+});
+
+appRoot.addEventListener("touchend", (event) => {
+  if (!edgeSwipe) return;
+  const touch = [...event.changedTouches].find(
+    (item) => item.identifier === edgeSwipe?.id,
+  );
+  const gesture = edgeSwipe;
+  edgeSwipe = null;
+  if (!touch) return;
+  const horizontal = touch.clientX - gesture.startX;
+  const vertical = Math.abs(touch.clientY - gesture.startY);
+  if (horizontal >= 72 && horizontal > vertical * 1.5) returnToCalendar();
+});
+
+appRoot.addEventListener("touchcancel", () => {
+  edgeSwipe = null;
+});
+
 const boot = async (): Promise<void> => {
   appRoot.innerHTML =
     '<div class="loading-screen"><span class="loading-mark" aria-hidden="true"></span><p>正在打开手账…</p></div>';
   try {
     const repository = new IndexedDbRepository();
     store = await RecordStore.open(repository);
-    store.subscribe(() => renderApp());
+    store.subscribe(() => handleStoreUpdate());
     renderApp();
   } catch (error) {
     appRoot.innerHTML = `<div class="fatal-screen"><h1>无法打开本机记录</h1><p>${escapeHtml(

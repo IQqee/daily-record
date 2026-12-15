@@ -1501,6 +1501,376 @@ input {
   font-weight: 700;
 }
 
+/* Final typography pass (kept after layout overrides) */
+.year-title {
+  font-size: var(--font-year);
+  font-weight: 700;
+}
+
+.month-title {
+  font-size: var(--font-month);
+}
+
+.today-return {
+  font-size: var(--font-md);
+}
+
+.section-tab {
+  font-size: var(--font-tab);
+}
+
+.weekdays {
+  font-size: var(--font-weekday);
+  font-weight: 550;
+}
+
+.day-number {
+  font-size: var(--font-day);
+}
+
+.record-chip {
+  padding: 3px 4px;
+  font-size: var(--font-chip);
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+}
+
+.calendar-footnote {
+  font-size: var(--font-xs);
+}
+
+.page-header h1,
+.editor-header h2 {
+  font-size: var(--font-heading);
+}
+
+.eyebrow {
+  font-size: var(--font-xs);
+}
+
+.sheet-header h2 {
+  font-size: 23px;
+}
+
+.record-group-title {
+  height: 44px;
+  margin-top: -8px;
+  margin-bottom: 2px;
+}
+
+.record-group-title h3 {
+  font-size: 16.5px;
+}
+
+.clear-record,
+.sheet-note {
+  font-size: var(--font-xs);
+}
+
+.subcategory-choice {
+  font-size: 15.5px;
+}
+
+.input-wrap,
+.field-label,
+.field-help,
+.section-copy p,
+.small-button,
+.small-add {
+  font-size: var(--font-sm);
+}
+
+.input-wrap input {
+  font-size: var(--font-input);
+}
+
+.input-number input {
+  font-size: 22px;
+}
+
+.settings-intro h2 {
+  font-size: 30px;
+}
+
+.settings-intro > p:last-child,
+.settings-empty p,
+.backup-card p {
+  font-size: var(--font-sm);
+}
+
+.section-copy h2 {
+  font-size: 17.5px;
+}
+
+.button {
+  font-size: 15.5px;
+}
+
+.text-input {
+  font-size: var(--font-lg);
+}
+
+.subsection-heading h3 {
+  font-size: 16.5px;
+}
+
+.subsection-heading p,
+.subcategory-name {
+  font-size: var(--font-sm);
+}
+
+.color-row {
+  font-size: 16.5px;
+}
+
+.confirm-card h2 {
+  font-size: 20px;
+}
+
+.confirm-card p,
+.confirm-actions .button,
+.toast {
+  font-size: var(--font-sm);
+}
+
+@media (max-width: 370px) {
+  .year-title {
+    font-size: 17px;
+  }
+
+  .month-title {
+    font-size: 20px;
+  }
+
+  .day-number {
+    font-size: 18px;
+  }
+
+  .record-chip {
+    font-size: 9.8px;
+  }
+}
+
+/* Typography scale and stable scrolling */
+:root {
+  --font-xs: 12.5px;
+  --font-sm: 14px;
+  --font-md: 15.5px;
+  --font-lg: 18px;
+  --font-year: 18px;
+  --font-month: 21px;
+  --font-day: 19px;
+  --font-chip: 10.5px;
+  --font-weekday: 13px;
+  --font-tab: 14px;
+  --font-input: 19px;
+  --font-heading: 19px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body,
+button,
+input {
+  font-size: var(--font-md);
+}
+
+.year-title {
+  font-size: var(--font-year);
+  font-weight: 700;
+}
+
+.month-title {
+  font-size: var(--font-month);
+}
+
+.today-return {
+  font-size: var(--font-md);
+}
+
+.section-tab {
+  font-size: var(--font-tab);
+}
+
+.weekdays {
+  font-size: var(--font-weekday);
+  font-weight: 550;
+}
+
+.day-number {
+  font-size: var(--font-day);
+}
+
+.record-chip {
+  padding: 3px 4px;
+  font-size: var(--font-chip);
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+}
+
+.calendar-footnote {
+  font-size: var(--font-xs);
+}
+
+.page-header h1,
+.editor-header h2 {
+  font-size: var(--font-heading);
+}
+
+.eyebrow {
+  font-size: var(--font-xs);
+}
+
+.sheet-header h2 {
+  font-size: 23px;
+}
+
+.record-group-title {
+  height: 44px;
+  margin-top: -8px;
+  margin-bottom: 2px;
+}
+
+.record-group-title h3 {
+  font-size: 16.5px;
+}
+
+.clear-record,
+.sheet-note {
+  font-size: var(--font-xs);
+}
+
+.subcategory-choice {
+  font-size: 15.5px;
+}
+
+.input-wrap,
+.field-label,
+.field-help,
+.section-copy p,
+.small-button,
+.small-add {
+  font-size: var(--font-sm);
+}
+
+.input-wrap input {
+  font-size: var(--font-input);
+}
+
+.input-number input {
+  font-size: 22px;
+}
+
+.input-wrap input::placeholder,
+.text-input::placeholder {
+  font-size: inherit;
+}
+
+.settings-intro h2 {
+  font-size: 30px;
+}
+
+.settings-intro > p:last-child,
+.settings-empty p,
+.backup-card p {
+  font-size: var(--font-sm);
+}
+
+.section-copy h2 {
+  font-size: 17.5px;
+}
+
+.button {
+  font-size: 15.5px;
+}
+
+.text-input {
+  font-size: var(--font-lg);
+}
+
+.subsection-heading h3 {
+  font-size: 16.5px;
+}
+
+.subsection-heading p,
+.subcategory-name {
+  font-size: var(--font-sm);
+}
+
+.color-row {
+  font-size: 16.5px;
+}
+
+.confirm-card h2 {
+  font-size: 20px;
+}
+
+.confirm-card p,
+.confirm-actions .button,
+.toast {
+  font-size: var(--font-sm);
+}
+
+.settings-page {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.settings-page .page-header {
+  flex: 0 0 auto;
+  min-height: 58px;
+}
+
+.settings-scroll {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+.settings-content {
+  padding-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+
+.sheet-section-switcher {
+  flex: 0 0 auto;
+  border-bottom: 1px solid #e5e5ea;
+}
+
+.sheet-section-switcher .section-tabs {
+  padding: 4px 14px 6px;
+}
+
+.sheet-section-switcher .section-tab {
+  min-width: 62px;
+}
+
+@media (max-width: 370px) {
+  :root {
+    --font-year: 17px;
+    --font-month: 20px;
+    --font-day: 18px;
+    --font-chip: 9.8px;
+  }
+
+  .calendar-content {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .day-cell {
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2147,4 +2517,47 @@ input {
 .day-today .day-number,
 .day-selected .day-number {
   font-weight: 700;
+}
+
+/* Typography overrides at end of cascade */
+.year-title { font-size: var(--font-year); font-weight: 700; }
+.month-title { font-size: var(--font-month); }
+.today-return { font-size: var(--font-md); }
+.section-tab { font-size: var(--font-tab); }
+.weekdays { font-size: var(--font-weekday); font-weight: 550; }
+.day-number { font-size: var(--font-day); }
+.record-chip {
+  padding: 3px 4px;
+  font-size: var(--font-chip);
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+}
+.calendar-footnote { font-size: var(--font-xs); }
+.page-header h1, .editor-header h2 { font-size: var(--font-heading); }
+.eyebrow { font-size: var(--font-xs); }
+.sheet-header h2 { font-size: 23px; }
+.record-group-title { height: 44px; margin-top: -8px; margin-bottom: 2px; }
+.record-group-title h3 { font-size: 16.5px; }
+.clear-record, .sheet-note { font-size: var(--font-xs); }
+.subcategory-choice { font-size: 15.5px; }
+.input-wrap, .field-label, .field-help, .section-copy p, .small-button, .small-add { font-size: var(--font-sm); }
+.input-wrap input { font-size: var(--font-input); }
+.input-number input { font-size: 22px; }
+.settings-intro h2 { font-size: 30px; }
+.settings-intro > p:last-child, .settings-empty p, .backup-card p { font-size: var(--font-sm); }
+.section-copy h2 { font-size: 17.5px; }
+.button { font-size: 15.5px; }
+.text-input { font-size: var(--font-lg); }
+.subsection-heading h3 { font-size: 16.5px; }
+.subsection-heading p, .subcategory-name { font-size: var(--font-sm); }
+.color-row { font-size: 16.5px; }
+.confirm-card h2 { font-size: 20px; }
+.confirm-card p, .confirm-actions .button, .toast { font-size: var(--font-sm); }
+
+@media (max-width: 370px) {
+  .year-title { font-size: 17px; }
+  .month-title { font-size: 20px; }
+  .day-number { font-size: 18px; }
+  .day-cell { padding-right: 1px; padding-left: 1px; }
+  .record-chip { padding-right: 3px; padding-left: 3px; font-size: 9.8px; }
 }

@@ -481,6 +481,7 @@ const assertRedesignedState = async (page, state) => {
         settingsLeft: settingsRect?.left ?? 0,
         todayRight: todayRect?.right ?? 0,
         monthCenter: monthTitle ? monthTitle.left + monthTitle.width / 2 : 0,
+        viewportWidth: window.innerWidth,
         settingsIconCount: document.querySelectorAll("img.settings-icon").length,
         settingsButtonHasSvg: Boolean(settingsButton?.querySelector("svg")),
         settingsIconSize: settingsIconRect
@@ -512,6 +513,24 @@ const assertRedesignedState = async (page, state) => {
           document.querySelector('[data-action="previous-month"] svg') &&
             document.querySelector('[data-action="next-month"] svg'),
         ),
+        yearFont: parseFloat(year ? getComputedStyle(year).fontSize : "0"),
+        monthFont: parseFloat(
+          document.querySelector(".month-title")
+            ? getComputedStyle(document.querySelector(".month-title")).fontSize
+            : "0",
+        ),
+        tabFont: parseFloat(tab ? getComputedStyle(tab).fontSize : "0"),
+        weekdayFont: parseFloat(
+          document.querySelector(".weekdays")
+            ? getComputedStyle(document.querySelector(".weekdays")).fontSize
+            : "0",
+        ),
+        dayFont: parseFloat(sampleNumber ? getComputedStyle(sampleNumber).fontSize : "0"),
+        chipFont: parseFloat(
+          document.querySelector(".record-chip")
+            ? getComputedStyle(document.querySelector(".record-chip")).fontSize
+            : "0",
+        ),
       };
     });
     assert.match(header.yearText, /^\d{4}年$/);
@@ -520,9 +539,9 @@ const assertRedesignedState = async (page, state) => {
     assert.equal(header.gridTopWidth, "0px");
     assert.equal(header.gridLeftWidth, "0px");
     assert.equal(header.gridLeft, 0);
-    assert.equal(header.gridRight, 390);
+    assert.equal(header.gridRight, header.viewportWidth);
     assert.equal(header.weekdayLeft, 0);
-    assert.equal(header.weekdayRight, 390);
+    assert.equal(header.weekdayRight, header.viewportWidth);
     assert.equal(header.weekdayBorder, "rgb(209, 209, 214)");
     assert.equal(header.firstWeekBorder, "1px");
     assert.equal(header.firstWeekBorderColor, "rgb(229, 229, 234)");
@@ -536,10 +555,10 @@ const assertRedesignedState = async (page, state) => {
     assert.ok(header.numberCentered <= 1);
     assert.equal(header.chipMarkers, 0);
     assert.match(header.font, /^-apple-system,\s*BlinkMacSystemFont/);
-    assert.ok(header.toolbarWidth >= 369);
+    assert.ok(header.toolbarWidth >= header.viewportWidth - 21);
     assert.ok(header.settingsLeft <= 12);
-    assert.ok(header.todayRight >= 378);
-    assert.ok(Math.abs(header.monthCenter - 195) <= 2);
+    assert.ok(header.todayRight >= header.viewportWidth - 12);
+    assert.ok(Math.abs(header.monthCenter - header.viewportWidth / 2) <= 2);
     assert.equal(header.settingsIconCount, 1);
     assert.equal(header.settingsButtonHasSvg, false);
     assert.equal(header.settingsIconSize, "21x21");
@@ -548,6 +567,12 @@ const assertRedesignedState = async (page, state) => {
     assert.equal(header.settingsIconLoaded, true);
     assert.equal(header.settingsIconBackground, "rgba(0, 0, 0, 0)");
     assert.equal(header.otherNavStillSvg, true);
+    assert.ok(header.yearFont >= 17, `Year font is too small: ${header.yearFont}`);
+    assert.ok(header.monthFont >= 20, `Month font is too small: ${header.monthFont}`);
+    if (header.tabFont) assert.ok(header.tabFont >= 13.5);
+    assert.ok(header.weekdayFont >= 12.5);
+    assert.ok(header.dayFont >= 18);
+    if (header.chipFont) assert.ok(header.chipFont >= 9.8);
     if (header.todayNumberBackground) {
       assert.equal(header.todayNumberBackground, "rgb(255, 59, 48)");
       assert.equal(header.todayNumberColor, "rgb(255, 255, 255)");
@@ -701,7 +726,7 @@ const deleteEverySection = async (page) => {
   await page.locator(".settings-empty").waitFor();
 };
 
-const assertCalendarLayout = async (page) => {
+const assertCalendarLayout = async (page, expectedWidth = 390, expectedHeight = 844) => {
   const report = await page.evaluate(() => {
     const weekRows = [...document.querySelectorAll(".calendar-week")];
     const firstRow = weekRows[0];
@@ -765,8 +790,8 @@ const assertCalendarLayout = async (page) => {
       ),
     };
   });
-  assert.equal(report.viewport.width, 390);
-  assert.equal(report.viewport.height, 844);
+  assert.equal(report.viewport.width, expectedWidth);
+  assert.equal(report.viewport.height, expectedHeight);
   assert.ok(report.documentWidth <= report.viewport.width);
   assert.equal(report.columnCount, 7);
   assert.equal(report.uniqueColumns, 7);
@@ -807,6 +832,7 @@ const main = async () => {
     acceptDownloads: true,
   });
   const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
@@ -894,17 +920,75 @@ const main = async () => {
   assert.equal(await page.locator(".section-tab").count(), 3);
   await switchSection(page, "护肤");
   assert.match(await page.locator(".section-tab.is-active").innerText(), /护肤/);
+  await page.evaluate(() => document.documentElement.classList.add("test-wide-tabs"));
+  const wideTabsStyle = await page.addStyleTag({
+    content: ".test-wide-tabs .section-tabs { min-width: 900px !important; }",
+  });
+  const topBarScrollBeforeSheet = await page
+    .locator(".section-switcher")
+    .first()
+    .evaluate((element) => {
+      element.scrollLeft = 120;
+      return element.scrollLeft;
+    });
+  assert.ok(topBarScrollBeforeSheet > 0);
   const calendarScrollBeforeSheet = await page
     .locator(".calendar-scroll")
     .evaluate((el) => el.scrollTop);
   await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
   await page.locator(".bottom-sheet").waitFor();
+  assert.ok(
+    Math.abs(
+      (await page.locator(".section-switcher").first().evaluate((element) => element.scrollLeft)) -
+        topBarScrollBeforeSheet,
+    ) <= 1,
+  );
+  const sheetBarScroll = await page
+    .locator(".sheet-section-switcher")
+    .evaluate((element) => {
+      element.scrollLeft = 110;
+      return element.scrollLeft;
+    });
+  await page
+    .locator('[data-action="select-sheet-section"]')
+    .filter({ hasText: "饮水" })
+    .evaluate((button) => button.click());
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator('[data-date="2026-12-15"].day-selected').count(), 1);
+  assert.ok(
+    Math.abs(
+      (await page.locator(".sheet-section-switcher").evaluate((element) => element.scrollLeft)) -
+        sheetBarScroll,
+    ) <= 1,
+  );
+  await page
+    .locator('[data-action="select-sheet-section"]')
+    .filter({ hasText: "护肤" })
+    .evaluate((button) => button.click());
+  await page.waitForTimeout(80);
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator("[data-record-quantity]").count(), 0);
   assert.equal(await page.locator("[data-record-hours]").count(), 0);
+  await page.waitForTimeout(240);
+  const skinSheet = await page.locator(".bottom-sheet").elementHandle();
+  const skinSheetTop = (await page.locator(".bottom-sheet").boundingBox()).y;
   await page.getByRole("button", { name: "基础护肤", exact: true }).click();
   await page.getByRole("button", { name: "面膜", exact: true }).click();
   await page.waitForTimeout(220);
+  assert.equal(await skinSheet.evaluate((node) => node.isConnected), true);
+  assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - skinSheetTop) <= 0.5);
+  assert.ok(
+    Math.abs(
+      (await page.locator(".section-switcher").first().evaluate((element) => element.scrollLeft)) -
+        topBarScrollBeforeSheet,
+    ) <= 1,
+  );
+  await page.locator(".sheet-section-switcher").evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await page.locator(".section-switcher").first().evaluate((element) => {
+    element.scrollLeft = 0;
+  });
   const selectedChoiceColors = await page
     .locator(".subcategory-choice.is-selected")
     .evaluateAll((items) =>
@@ -925,6 +1009,8 @@ const main = async () => {
   await page.screenshot({ path: resolve(artifacts, "date-sheet.png") });
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
+  await wideTabsStyle.evaluate((element) => element.remove());
+  await page.evaluate(() => document.documentElement.classList.remove("test-wide-tabs"));
   let todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
   assert.match(todayCellText, /基础护肤/);
   assert.match(todayCellText, /面膜/);
@@ -1007,6 +1093,9 @@ const main = async () => {
   await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator(".subcategory-choice").count(), 0);
+  await page.waitForTimeout(240);
+  const quantitySheet = await page.locator(".bottom-sheet").elementHandle();
+  const quantitySheetTop = (await page.locator(".bottom-sheet").boundingBox()).y;
   let quantityGroup = page.locator(".record-group");
   await quantityGroup.locator("[data-record-quantity]").fill("8");
   await quantityGroup.locator("[data-record-quantity]").press("Tab");
@@ -1019,6 +1108,8 @@ const main = async () => {
   await quantityGroup.locator("[data-record-unit]").fill("ml");
   await quantityGroup.locator("[data-record-unit]").press("Tab");
   await page.waitForTimeout(160);
+  assert.equal(await quantitySheet.evaluate((node) => node.isConnected), true);
+  assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - quantitySheetTop) <= 0.5);
   await quantityGroup.locator('[data-action="clear-entry"]').click();
   let confirm = page.locator(".confirm-card");
   assert.match(await confirm.innerText(), /清除 2026年12月15日「饮水」的记录/);
@@ -1027,6 +1118,8 @@ const main = async () => {
   await page.locator('.record-group [data-action="clear-entry"]').click();
   await confirmVisible(page);
   await page.locator('.record-group [data-action="clear-entry"]').waitFor({ state: "detached" });
+  assert.equal(await quantitySheet.evaluate((node) => node.isConnected), true);
+  assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - quantitySheetTop) <= 0.5);
   quantityGroup = page.locator(".record-group");
   await quantityGroup.locator("[data-record-quantity]").fill("1500");
   await quantityGroup.locator("[data-record-unit]").click();
@@ -1038,21 +1131,51 @@ const main = async () => {
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
   todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
-  assert.match(todayCellText, /饮水 1500ml/);
+  assert.match(todayCellText, /1500ml/);
+  assert.doesNotMatch(todayCellText, /饮水 1500ml/);
   assert.doesNotMatch(todayCellText, /基础护肤|面膜|阅读/);
 
   await switchSection(page, "阅读");
   await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator("[data-record-quantity]").count(), 0);
+  assert.equal(await page.locator(".sheet-header .eyebrow").innerText(), "2026年");
+  assert.equal(await page.locator(".sheet-header .color-dot").count(), 0);
+  assert.doesNotMatch(await page.locator(".sheet-header").innerText(), /阅读|护肤|饮水/);
+  await page.waitForTimeout(240);
+  const durationSheet = await page.locator(".bottom-sheet").elementHandle();
+  const durationSheetTop = (await page.locator(".bottom-sheet").boundingBox()).y;
   let durationGroup = page.locator(".record-group");
   await durationGroup.locator("[data-record-hours]").fill("1");
   await durationGroup.locator("[data-record-minutes]").click();
+  await page.waitForTimeout(120);
+  assert.equal(await durationSheet.evaluate((node) => node.isConnected), true);
+  assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - durationSheetTop) <= 0.5);
+  assert.equal(
+    await page.locator("[data-record-minutes]").evaluate((input) => input === document.activeElement),
+    true,
+  );
+  durationGroup = page.locator(".record-group");
+  assert.equal(await durationGroup.locator("[data-record-minutes]").inputValue(), "");
+  await durationGroup.locator("[data-record-minutes]").fill("0");
+  await durationGroup.locator("[data-record-hours]").click();
+  await page.waitForTimeout(120);
+  durationGroup = page.locator(".record-group");
+  assert.equal(await durationGroup.locator("[data-record-minutes]").inputValue(), "");
+  await durationGroup.locator("[data-record-minutes]").click();
+  assert.equal(
+    await durationGroup.locator("[data-record-minutes]").evaluate((input) => input === document.activeElement),
+    true,
+  );
+  await durationGroup.locator("[data-record-minutes]").fill("5");
+  await durationGroup.locator("[data-record-minutes]").press("Tab");
   await page.waitForTimeout(120);
   durationGroup = page.locator(".record-group");
   await durationGroup.locator("[data-record-minutes]").fill("20");
   await durationGroup.locator("[data-record-minutes]").press("Tab");
   await page.waitForTimeout(160);
+  assert.equal(await durationSheet.evaluate((node) => node.isConnected), true);
+  assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - durationSheetTop) <= 0.5);
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
   todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
@@ -1087,13 +1210,50 @@ const main = async () => {
   assert.match(reloadedText, /基础护肤/);
   assert.doesNotMatch(reloadedText, /饮水|阅读/);
   await switchSection(page, "饮水");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1500ml/);
+  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
   await switchSection(page, "阅读");
   assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1时20分/);
   assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /阅读 1时20分/);
 
   await clickAction(page, "open-settings");
   const sectionRow = (name) => page.locator(".section-row").filter({ hasText: name });
+
+  const settingsScrollTest = await page.locator(".settings-scroll").evaluate((element) => {
+    element.scrollTop = Math.min(230, element.scrollHeight - element.clientHeight);
+    return element.scrollTop;
+  });
+  assert.ok(settingsScrollTest > 40);
+  await sectionRow("饮水")
+    .locator('[data-action="edit-section"]')
+    .evaluate((button) => button.click());
+  await page.locator(".editor-modal").waitFor();
+  assert.equal(
+    await page.locator(".settings-scroll").evaluate((element) => element.scrollTop),
+    settingsScrollTest,
+  );
+  const editorScrollTest = await page.locator(".editor-body").evaluate((element) => {
+    element.scrollTop = Math.min(150, element.scrollHeight - element.clientHeight);
+    return element.scrollTop;
+  });
+  await page
+    .locator('[data-action="pick-mode"][data-mode="quantity"]')
+    .evaluate((button) => button.click());
+  assert.equal(
+    await page.locator(".editor-body").evaluate((element) => element.scrollTop),
+    editorScrollTest,
+  );
+  await page
+    .locator('.editor-footer [data-action="close-editor"]')
+    .evaluate((button) => button.click());
+  await page.locator(".editor-modal").waitFor({ state: "detached" });
+  assert.equal(
+    await page.locator(".settings-scroll").evaluate((element) => element.scrollTop),
+    settingsScrollTest,
+  );
+  await page.locator(".settings-scroll").evaluate((element) => {
+    element.scrollTop = 0;
+  });
 
   await sectionRow("护肤").locator('[data-action="edit-section"]').click();
   assert.equal(await page.locator("#section-name").getAttribute("placeholder"), null);
@@ -1131,6 +1291,60 @@ const main = async () => {
   await clickAction(page, "save-section");
   await page.locator(".editor-modal").waitFor({ state: "detached" });
   await page.waitForTimeout(150);
+
+  assert.equal(await page.locator(".settings-scroll").count(), 1);
+  const settingsScrollMetrics = await page.locator(".settings-scroll").evaluate((element) => {
+    const header = document.querySelector(".page-header").getBoundingClientRect();
+    element.scrollTop = 0;
+    const firstCard = document.querySelector(".section-row").getBoundingClientRect();
+    const topReachable = firstCard.top >= header.bottom;
+    element.scrollTop = element.scrollHeight;
+    const lastActions = document.querySelector(".backup-actions").getBoundingClientRect();
+    const scroller = element.getBoundingClientRect();
+    return {
+      topReachable,
+      bottomReached: element.scrollHeight - element.clientHeight - element.scrollTop <= 1,
+      bottomContentVisible: lastActions.bottom <= scroller.bottom + 0.5,
+      bottomPadding: scroller.bottom - lastActions.bottom,
+    };
+  });
+  assert.equal(settingsScrollMetrics.topReachable, true);
+  assert.equal(settingsScrollMetrics.bottomReached, true);
+  assert.equal(settingsScrollMetrics.bottomContentVisible, true);
+  assert.ok(settingsScrollMetrics.bottomPadding >= 40);
+  await prepareScreenshot(page);
+  await page.screenshot({ path: resolve(artifacts, "settings-bottom.png") });
+  await page.locator(".settings-scroll").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+
+  const swipe = async (startX, startY, endX, endY) => {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: startX, y: startY }],
+    });
+    for (let step = 1; step <= 3; step += 1) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{
+          x: startX + ((endX - startX) * step) / 3,
+          y: startY + ((endY - startY) * step) / 3,
+        }],
+      });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(80);
+  };
+
+  const firstCardBox = await page.locator(".section-row").first().boundingBox();
+  await swipe(20, firstCardBox.y + 45, 120, firstCardBox.y + 48);
+  assert.equal(await page.locator(".settings-page").count(), 1);
+  await swipe(8, 155, 36, 157);
+  assert.equal(await page.locator(".settings-page").count(), 1);
+  await swipe(8, 155, 108, 159);
+  await page.locator(".calendar-header").waitFor();
+  assert.equal(await page.locator(".settings-page").count(), 0);
+  await clickAction(page, "open-settings");
 
   await clickAction(page, "close-settings");
   await switchSection(page, "护肤");
@@ -1297,7 +1511,8 @@ const main = async () => {
   assert.match(restoredText, /面膜/);
   assert.doesNotMatch(restoredText, /饮水|阅读/);
   await switchSection(page, "饮水");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1500ml/);
+  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
   await switchSection(page, "阅读");
   assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1时20分/);
   assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /阅读 1时20分/);
@@ -1357,6 +1572,13 @@ const main = async () => {
     "rgba(118, 118, 128, 0.2)",
   );
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await clickAction(page, "go-today");
+  await switchSection(page, "护肤");
+  await assertCalendarLayout(page, 360, 780);
+  await assertRedesignedState(page, "narrow iPhone calendar");
+  await prepareScreenshot(page);
+  await page.screenshot({ path: resolve(artifacts, "calendar-narrow.png") });
 
   assert.deepEqual(consoleErrors, []);
   console.log(
