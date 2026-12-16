@@ -148,8 +148,18 @@ describe("JSON 备份格式", () => {
   it("自定义颜色可以随备份完整往返", () => {
     const data = makeCompleteData();
     data.sections[0].color = "#12ABEF";
+    if (data.sections[0].mode === "subcategories") {
+      data.sections[0].subcategories[0].color = "#12ABEF";
+      data.sections[0].subcategories[1].color = "#7B61FF";
+    }
     const restored = parseBackup(serializeBackup(data, fixedNow));
     assert.equal(restored.sections[0].color, "#12ABEF");
+    if (restored.sections[0].mode === "subcategories") {
+      assert.deepEqual(
+        restored.sections[0].subcategories.map((item) => item.color),
+        ["#12ABEF", "#7B61FF"],
+      );
+    }
     assert.deepEqual(restored.entries, data.entries);
   });
 });

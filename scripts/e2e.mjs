@@ -278,7 +278,7 @@ const assertAppleTheme = async (page, state) => {
     const contentColored = (element) =>
       Boolean(
         element.closest(
-          ".record-chip, .color-dot, .tab-dot, .color-row-swatch, .subcategory-choice.is-selected",
+          ".record-chip, .color-dot, .tab-dot, .color-row-swatch, .custom-color-swatch, .subcategory-choice.is-selected",
         ),
       );
     const systemRed = "rgb(255, 59, 48)";
@@ -327,7 +327,7 @@ const assertAppleTheme = async (page, state) => {
     const chromaticFailures = [];
     const backgroundFailures = [];
     for (const element of document.querySelectorAll("*")) {
-      if (!visible(element) || element.matches(".native-color-input")) continue;
+      if (!visible(element)) continue;
       const style = getComputedStyle(element);
       for (const property of properties) {
         const value = style[property];
@@ -646,22 +646,44 @@ const createSection = async (page, options) => {
   await page.locator("#section-name").fill(options.name);
   if (options.customColor) {
     await page
-      .locator(
-        '.native-color-input[data-custom-color-action="pick-section-color"]',
-      )
-      .evaluate((input, value) => {
-        input.value = value;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }, options.customColor);
+      .locator('[data-action="open-custom-color"][data-color-action="pick-section-color"]')
+      .click();
+    await page.locator(".custom-color-dialog").waitFor();
+    assert.equal(await page.locator(".custom-color-dialog h2").innerText(), "颜色");
+    assert.equal(await page.locator(".custom-color-dialog").getAttribute("role"), "dialog");
+    await page.locator('.custom-color-swatch[data-color="#FF3B30"]').click();
+    await page.locator('.custom-color-swatch[data-color="#34C759"]').click();
+    await page.locator(`.custom-color-swatch[data-color="${options.customColor}"]`).click();
+    assert.equal(await page.locator(".custom-color-dialog").count(), 1);
+    assert.equal(await page.locator(".custom-color-swatch.is-selected").count(), 1);
+    assert.equal(
+      await page.locator(".custom-color-swatch.is-selected").getAttribute("data-color"),
+      options.customColor,
+    );
+    const liveCustomTrigger = page.locator(
+      '[data-action="open-custom-color"][data-color-action="pick-section-color"]',
+    );
+    assert.equal(await liveCustomTrigger.evaluate((el) => el.classList.contains("is-selected")), true);
+    assert.equal(
+      await liveCustomTrigger.locator(".color-row-swatch").evaluate(
+        (el) => getComputedStyle(el).backgroundColor,
+      ),
+      "rgb(0, 122, 255)",
+    );
+    assert.equal(await liveCustomTrigger.locator(".color-row-check").innerText(), "✓");
+    await prepareScreenshot(page);
+    await page.screenshot({ path: resolve(artifacts, "custom-color.png") });
+    await page.locator('.custom-color-header [data-action="close-custom-color"]').click();
+    await page.locator(".custom-color-dialog").waitFor({ state: "detached" });
     const sectionColorList = page.locator(
-      '.color-list:has(.native-color-input[data-custom-color-action="pick-section-color"])',
+      '.color-list:has([data-action="open-custom-color"][data-color-action="pick-section-color"])',
     );
     assert.equal(await sectionColorList.locator(".color-row-custom.is-selected").count(), 1);
     assert.equal(
       await sectionColorList.locator(".color-row-custom .color-row-swatch").evaluate(
         (el) => getComputedStyle(el).backgroundColor,
       ),
-      "rgb(18, 171, 239)",
+      "rgb(0, 122, 255)",
     );
   } else {
     await page
@@ -699,6 +721,11 @@ const createSection = async (page, options) => {
       await clickAction(page, "finish-draft-subcategory");
     }
   }
+  assert.equal(await page.locator(".field-help").count(), 0);
+  assert.doesNotMatch(
+    await page.locator(".editor-modal").innerText(),
+    /每天可以选择多个|记录时仍可选择|每天都可直接填写/,
+  );
   await clickAction(page, "save-section");
   await page.locator(".editor-modal").waitFor({ state: "detached" });
 };
@@ -887,16 +914,38 @@ const main = async () => {
   card = page.locator(".subcategory-edit-card");
   await card.locator("input[data-draft-sub-name]").fill("面膜");
   await card
-    .locator('[data-action="pick-draft-sub-color"][data-color="#1CADF5"]')
+    .locator('[data-action="open-custom-color"][data-color-action="pick-draft-sub-color"]')
     .click();
+  await page.locator('.custom-color-swatch[data-color="#5856D6"]').click();
+  const maskCustomTrigger = card.locator(
+    '[data-action="open-custom-color"][data-color-action="pick-draft-sub-color"]',
+  );
+  assert.equal(await maskCustomTrigger.evaluate((el) => el.classList.contains("is-selected")), true);
+  assert.equal(
+    await maskCustomTrigger.locator(".color-row-swatch").evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    ),
+    "rgb(88, 86, 214)",
+  );
+  assert.equal(await maskCustomTrigger.locator(".color-row-check").innerText(), "✓");
+  await page.locator('.custom-color-header [data-action="close-custom-color"]').click();
+  await page.locator(".custom-color-dialog").waitFor({ state: "detached" });
+  assert.equal(
+    await card.locator(".color-row-custom .color-row-swatch").evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    ),
+    "rgb(88, 86, 214)",
+  );
   await clickAction(page, "finish-draft-subcategory");
+  assert.equal(await page.locator(".field-help").count(), 0);
+  assert.doesNotMatch(await page.locator(".editor-modal").innerText(), /每天可以选择多个/);
   await clickAction(page, "save-section");
   await page.locator(".editor-modal").waitFor({ state: "detached" });
 
   await createSection(page, {
     name: "饮水",
     color: "#1CADF5",
-    customColor: "#12ABEF",
+    customColor: "#007AFF",
     mode: "quantity",
     unit: "杯",
   });
@@ -943,29 +992,8 @@ const main = async () => {
         topBarScrollBeforeSheet,
     ) <= 1,
   );
-  const sheetBarScroll = await page
-    .locator(".sheet-section-switcher")
-    .evaluate((element) => {
-      element.scrollLeft = 110;
-      return element.scrollLeft;
-    });
-  await page
-    .locator('[data-action="select-sheet-section"]')
-    .filter({ hasText: "饮水" })
-    .evaluate((button) => button.click());
-  await page.waitForTimeout(80);
-  assert.equal(await page.locator('[data-date="2026-12-15"].day-selected').count(), 1);
-  assert.ok(
-    Math.abs(
-      (await page.locator(".sheet-section-switcher").evaluate((element) => element.scrollLeft)) -
-        sheetBarScroll,
-    ) <= 1,
-  );
-  await page
-    .locator('[data-action="select-sheet-section"]')
-    .filter({ hasText: "护肤" })
-    .evaluate((button) => button.click());
-  await page.waitForTimeout(80);
+  assert.equal(await page.locator(".sheet-section-switcher").count(), 0);
+  assert.doesNotMatch(await page.locator(".bottom-sheet").innerText(), /饮水|阅读/);
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator("[data-record-quantity]").count(), 0);
   assert.equal(await page.locator("[data-record-hours]").count(), 0);
@@ -983,9 +1011,6 @@ const main = async () => {
         topBarScrollBeforeSheet,
     ) <= 1,
   );
-  await page.locator(".sheet-section-switcher").evaluate((element) => {
-    element.scrollLeft = 0;
-  });
   await page.locator(".section-switcher").first().evaluate((element) => {
     element.scrollLeft = 0;
   });
@@ -1029,7 +1054,7 @@ const main = async () => {
   assert.deepEqual(calendarChipColors, selectedChoiceColors);
   assert.deepEqual(
     calendarChipColors.map((chip) => chip.background),
-    ["rgb(254, 204, 219)", "rgb(201, 235, 253)"],
+    ["rgb(254, 204, 219)", "rgb(215, 214, 245)"],
   );
   await assertCalendarLayout(page);
   await assertRedesignedState(page, "section calendar");
@@ -1267,8 +1292,29 @@ const main = async () => {
     .locator('[data-action="edit-draft-subcategory"]')
     .click();
   await page
-    .locator('.subcategory-edit-card [data-action="pick-draft-sub-color"][data-color="#CD73E3"]')
+    .locator('.subcategory-edit-card [data-action="open-custom-color"][data-color-action="pick-draft-sub-color"]')
     .click();
+  await page.locator('.custom-color-swatch[data-color="#FF2D55"]').click();
+  const editedBasicTrigger = page.locator(
+    '.subcategory-edit-card [data-action="open-custom-color"][data-color-action="pick-draft-sub-color"]',
+  );
+  assert.equal(
+    await editedBasicTrigger.locator(".color-row-swatch").evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+    "rgb(255, 45, 85)",
+  );
+  assert.equal(await editedBasicTrigger.locator(".color-row-check").innerText(), "✓");
+  await page.locator('.custom-color-header [data-action="close-custom-color"]').click();
+  await page.locator(".custom-color-dialog").waitFor({ state: "detached" });
+  assert.equal(
+    await page
+      .locator(".subcategory-row")
+      .filter({ hasText: "面膜" })
+      .locator(".color-dot")
+      .evaluate((element) => getComputedStyle(element).backgroundColor),
+    "rgb(88, 86, 214)",
+  );
   await clickAction(page, "finish-draft-subcategory");
   await clickAction(page, "save-section");
   await page.locator(".editor-modal").waitFor({ state: "detached" });
@@ -1277,8 +1323,27 @@ const main = async () => {
   await sectionRow("饮水").locator('[data-action="edit-section"]').click();
   assert.equal(await page.locator(".color-list").first().locator(".color-row").count(), 8);
   await page
-    .locator('[data-action="pick-section-color"][data-color="#FACD06"]')
+    .locator('[data-action="open-custom-color"][data-color-action="pick-section-color"]')
     .click();
+  await page.locator(".custom-color-dialog").waitFor();
+  assert.equal(await page.locator(".custom-color-dialog").innerText(), "颜色");
+  assert.equal(await page.locator(".custom-color-dialog .icon").count(), 1);
+  assert.equal(await page.locator(".custom-color-swatch").count(), 30);
+  await page.locator('.custom-color-swatch[data-color="#00C7BE"]').click();
+  assert.equal(
+    await page
+      .locator('[data-action="open-custom-color"][data-color-action="pick-section-color"] .color-row-swatch')
+      .evaluate((element) => getComputedStyle(element).backgroundColor),
+    "rgb(0, 199, 190)",
+  );
+  await page.locator(".custom-color-backdrop").click({ position: { x: 4, y: 4 } });
+  await page.locator(".custom-color-dialog").waitFor({ state: "detached" });
+  assert.equal(
+    await page
+      .locator('.color-list:has([data-action="open-custom-color"][data-color-action="pick-section-color"]) .color-row-custom .color-row-swatch')
+      .evaluate((element) => getComputedStyle(element).backgroundColor),
+    "rgb(0, 199, 190)",
+  );
   await clickAction(page, "save-section");
   await page.locator(".editor-modal").waitFor({ state: "detached" });
   await page.waitForTimeout(150);
@@ -1336,6 +1401,26 @@ const main = async () => {
     await page.waitForTimeout(80);
   };
 
+  const longDrag = async (startX, startY, endX, endY) => {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: startX, y: startY }],
+    });
+    await page.waitForTimeout(580);
+    for (let step = 1; step <= 8; step += 1) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{
+          x: startX + ((endX - startX) * step) / 8,
+          y: startY + ((endY - startY) * step) / 8,
+        }],
+      });
+      await page.waitForTimeout(35);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(450);
+  };
+
   const firstCardBox = await page.locator(".section-row").first().boundingBox();
   await swipe(20, firstCardBox.y + 45, 120, firstCardBox.y + 48);
   assert.equal(await page.locator(".settings-page").count(), 1);
@@ -1346,7 +1431,46 @@ const main = async () => {
   assert.equal(await page.locator(".settings-page").count(), 0);
   await clickAction(page, "open-settings");
 
+  await page.locator(".settings-scroll").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await sectionRow("护肤").locator(".section-main").click();
+  await page.locator(".editor-modal").waitFor();
+  await page.locator('.editor-footer [data-action="close-editor"]').click();
+  await page.locator(".editor-modal").waitFor({ state: "detached" });
+  const readingRowBox = await sectionRow("阅读").boundingBox();
+  const firstRowBox = await sectionRow("护肤").boundingBox();
+  await longDrag(90, readingRowBox.y + 34, 90, firstRowBox.y + 8);
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll(".section-row h2")]
+      .map((heading) => heading.textContent)
+      .join(",") === "阅读,护肤,饮水",
+  );
+  assert.equal(await page.locator(".editor-modal").count(), 0);
+  assert.deepEqual(
+    await page.locator(".section-row h2").allInnerTexts(),
+    ["阅读", "护肤", "饮水"],
+  );
   await clickAction(page, "close-settings");
+  assert.deepEqual(
+    await page.locator(".section-tab").allInnerTexts(),
+    ["阅读", "护肤", "饮水"],
+  );
+
+  const thirdTabBox = await page.locator(".section-tab").nth(2).boundingBox();
+  const firstTabBox = await page.locator(".section-tab").nth(0).boundingBox();
+  await longDrag(
+    thirdTabBox.x + thirdTabBox.width / 2,
+    thirdTabBox.y + thirdTabBox.height / 2,
+    firstTabBox.x + 4,
+    firstTabBox.y + firstTabBox.height / 2,
+  );
+  assert.deepEqual(
+    await page.locator(".section-tab").allInnerTexts(),
+    ["饮水", "阅读", "护肤"],
+  );
+  assert.equal(await page.locator(".section-tab.is-active").innerText(), "阅读");
+
   await switchSection(page, "护肤");
   assert.equal(
     await page.locator(".section-tab.is-active .tab-dot").evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -1354,16 +1478,46 @@ const main = async () => {
   );
   assert.equal(
     await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "基础护肤" }).evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(243, 221, 248)",
+    "rgb(255, 205, 214)",
   );
+  assert.equal(
+    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "面膜" }).evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(215, 214, 245)",
+  );
+  await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
+  const maskChoice = page.getByRole("button", { name: "面膜", exact: true });
+  assert.equal(
+    await maskChoice.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(215, 214, 245)",
+  );
+  await maskChoice.click();
+  await page.waitForTimeout(180);
+  const unselectedMask = page.getByRole("button", { name: "面膜", exact: true });
+  assert.equal(
+    await unselectedMask.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(255, 255, 255)",
+  );
+  assert.equal(
+    await unselectedMask.evaluate((el) => getComputedStyle(el).color),
+    "rgb(0, 0, 0)",
+  );
+  await unselectedMask.click();
+  await page.waitForTimeout(180);
+  assert.equal(
+    await page.getByRole("button", { name: "面膜", exact: true }).evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    ),
+    "rgb(215, 214, 245)",
+  );
+  await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await switchSection(page, "饮水");
   assert.equal(
     await page.locator(".section-tab.is-active .tab-dot").evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(250, 205, 6)",
+    "rgb(0, 199, 190)",
   );
   assert.equal(
     await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(254, 243, 195)",
+    "rgb(194, 242, 239)",
   );
   await switchSection(page, "阅读");
   assert.equal(
@@ -1389,19 +1543,27 @@ const main = async () => {
   assert.equal(exported.data.sections.length, 3);
   assert.equal(exported.data.entries.length, 3);
   assert.deepEqual(
+    exported.data.sections.map((section) => section.name),
+    ["饮水", "阅读", "护肤"],
+  );
+  assert.deepEqual(
     exported.data.sections.map((section) => section.mode),
-    ["subcategories", "quantity", "duration"],
+    ["quantity", "duration", "subcategories"],
   );
   assert.deepEqual(
     exported.data.sections.map((section) => section.color),
-    ["#FB9503", "#FACD06", "#A18762"],
+    ["#00C7BE", "#A18762", "#FB9503"],
   );
+  const exportedSkin = exported.data.sections.find((section) => section.name === "护肤");
+  const exportedWater = exported.data.sections.find((section) => section.name === "饮水");
+  const exportedReading = exported.data.sections.find((section) => section.name === "阅读");
   assert.deepEqual(
-    exported.data.sections[0].subcategories.map((item) => item.color),
-    ["#CD73E3", "#1CADF5"],
+    exportedSkin.subcategories.map((item) => item.color),
+    ["#FF2D55", "#5856D6"],
   );
+  assert.equal(exportedWater.color, "#00C7BE");
   const quantityEntry = exported.data.entries.find(
-    (entry) => entry.sectionId === exported.data.sections[1].id,
+    (entry) => entry.sectionId === exportedWater.id,
   );
   assert.deepEqual(quantityEntry.value, {
     kind: "quantity",
@@ -1409,18 +1571,17 @@ const main = async () => {
     unit: "ml",
   });
   const durationEntry = exported.data.entries.find(
-    (entry) => entry.sectionId === exported.data.sections[2].id,
+    (entry) => entry.sectionId === exportedReading.id,
   );
   assert.deepEqual(durationEntry.value, {
     kind: "duration",
     totalMinutes: 80,
   });
   const legacyBackup = structuredClone(exported);
-  legacyBackup.data.sections[0].color = "sage";
-  legacyBackup.data.sections[0].subcategories[0].color = "clay";
-  legacyBackup.data.sections[0].subcategories[1].color = "wisteria";
-  legacyBackup.data.sections[1].color = "mist";
-  legacyBackup.data.sections[2].color = "celadon";
+  const legacySkin = legacyBackup.data.sections.find((section) => section.name === "护肤");
+  legacySkin.color = "sage";
+  legacySkin.subcategories[0].color = "clay";
+  legacyBackup.data.sections.find((section) => section.name === "阅读").color = "celadon";
   const legacyBackupPath = resolve(artifacts, "legacy-colors.json");
   writeFileSync(legacyBackupPath, JSON.stringify(legacyBackup), "utf8");
 
@@ -1486,38 +1647,56 @@ const main = async () => {
       all("entries"),
     ]);
     database.close();
-    const sorted = sections.sort(
-      (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
-    );
+    const skin = sections.find((section) => section.name === "护肤");
     return {
-      sectionColors: sorted.map((section) => section.color),
+      sectionColors: ["饮水", "阅读", "护肤"].map(
+        (name) => sections.find((section) => section.name === name).color,
+      ),
       subcategoryColors:
-        sorted[0].mode === "subcategories"
-          ? sorted[0].subcategories.map((item) => item.color)
+        skin?.mode === "subcategories"
+          ? skin.subcategories.map((item) => item.color)
           : [],
       entries: entries.length,
     };
   });
   assert.deepEqual(migratedColors, {
-    sectionColors: ["#66D83B", "#1CADF5", "#66D83B"],
-    subcategoryColors: ["#FB2A68", "#CD73E3"],
+    sectionColors: ["#00C7BE", "#66D83B", "#66D83B"],
+    subcategoryColors: ["#FB2A68", "#5856D6"],
     entries: 3,
   });
   await clickAction(page, "close-settings");
+  assert.deepEqual(
+    await page.locator(".section-tab").allInnerTexts(),
+    ["饮水", "阅读", "护肤"],
+  );
   const restoredText = await page
     .locator('[data-action="open-day"][data-date="2026-12-15"]')
     .innerText();
-  assert.match(restoredText, /基础护肤/);
-  assert.match(restoredText, /面膜/);
-  assert.doesNotMatch(restoredText, /饮水|阅读/);
-  await switchSection(page, "饮水");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1500ml/);
-  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
+  assert.match(restoredText, /1500ml/);
+  assert.doesNotMatch(restoredText, /基础护肤|面膜|1时20分|饮水 1500ml/);
+  assert.equal(
+    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+    "rgb(194, 242, 239)",
+  );
   await switchSection(page, "阅读");
   assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1时20分/);
   assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /阅读 1时20分/);
+  await switchSection(page, "护肤");
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /基础护肤/);
+  assert.equal(
+    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "面膜" }).evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+    "rgb(215, 214, 245)",
+  );
 
   await page.reload({ waitUntil: "networkidle" });
+  assert.deepEqual(
+    await page.locator(".section-tab").allInnerTexts(),
+    ["饮水", "阅读", "护肤"],
+  );
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
@@ -1539,7 +1718,13 @@ const main = async () => {
   );
   assert.match(
     await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(),
-    /基础护肤/,
+    /1500ml/,
+  );
+  assert.equal(
+    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+    "rgb(194, 242, 239)",
   );
   await switchSection(page, "阅读");
   assert.match(

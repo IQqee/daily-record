@@ -7,6 +7,7 @@ import {
   deleteSection,
   formatDurationValue,
   getEntry,
+  reorderSections,
   setDurationRecord,
   setQuantityRecord,
   setSubcategoryRecord,
@@ -196,6 +197,74 @@ describe("板块与亚类管理", () => {
       /不能为空/,
     );
   });
+
+  it("新建板块与亚类时保存自定义 #RRGGBB 颜色", () => {
+    let data = emptyData();
+    data = addSection(
+      data,
+      {
+        name: "自定义",
+        color: "#12abef",
+        mode: "subcategories",
+        subcategories: [{ name: "子项", color: "#7b61ff" }],
+      },
+      ids("custom-section", "custom-sub"),
+      fixedNow,
+    );
+    assert.equal(data.sections[0].color, "#12ABEF");
+    if (data.sections[0].mode !== "subcategories") throw new Error("fixture mode");
+    assert.equal(data.sections[0].subcategories[0].color, "#7B61FF");
+  });
+
+  it("修改自定义板块色或亚类色时互不影响且保留历史记录", () => {
+    let data = build();
+    data = setSubcategoryRecord(data, "2026-12-15", "skin", [
+      "basic-care",
+      "mask",
+    ]);
+    const waterColor = data.sections[1].color;
+    const readingColor = data.sections[2].color;
+    data = updateSection(
+      data,
+      "skin",
+      {
+        name: "护肤",
+        color: "#12ABEF",
+        mode: "subcategories",
+        subcategories: [
+          { id: "basic-care", name: "基础护肤", color: "#7B61FF" },
+          { id: "mask", name: "面膜", color: "#1CADF5" },
+        ],
+        updatedAt: fixedNow.toISOString(),
+      },
+      fixedNow,
+    );
+    assert.equal(data.sections[0].color, "#12ABEF");
+    if (data.sections[0].mode !== "subcategories") throw new Error("fixture mode");
+    assert.deepEqual(
+      data.sections[0].subcategories.map((item) => item.color),
+      ["#7B61FF", "#1CADF5"],
+    );
+    assert.equal(data.sections[1].color, waterColor);
+    assert.equal(data.sections[2].color, readingColor);
+    assert.equal(data.entries.length, 1);
+
+    data = updateSection(
+      data,
+      "water",
+      {
+        name: "饮水",
+        color: "#00A6A6",
+        mode: "quantity",
+        quantityUnit: "杯",
+        updatedAt: fixedNow.toISOString(),
+      },
+      fixedNow,
+    );
+    assert.equal(data.sections[0].color, "#12ABEF");
+    assert.equal(data.sections[1].color, "#00A6A6");
+    assert.equal(data.sections[2].color, readingColor);
+  });
 });
 
 describe("三种记录方式", () => {
@@ -291,5 +360,21 @@ describe("三种记录方式", () => {
       ["2026-12-15", "2026-12-15", "2026-12-15"],
     );
     assert.equal(clearRecord(data, "2026-12-15", "water").entries.length, 2);
+  });
+
+  it("只调整一级板块顺序，保留记录和板块属性", () => {
+    let data = build();
+    data = setQuantityRecord(data, "2026-12-15", "water", 8);
+    const before = structuredClone(data);
+    const reordered = reorderSections(data, ["reading", "skin", "water"]);
+    assert.deepEqual(reordered.sections.map((section) => section.id), [
+      "reading",
+      "skin",
+      "water",
+    ]);
+    assert.deepEqual(reordered.entries, before.entries);
+    assert.deepEqual(reordered.sections[0], before.sections[2]);
+    assert.deepEqual(reordered.sections[1].subcategories, before.sections[0].subcategories);
+    assert.throws(() => reorderSections(data, ["reading", "reading", "water"]), /顺序无效/);
   });
 });

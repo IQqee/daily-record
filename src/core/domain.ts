@@ -222,6 +222,23 @@ export const deleteSection = (source: AppData, sectionId: string): AppData => {
   return data;
 };
 
+export const reorderSections = (
+  source: AppData,
+  orderedIds: readonly string[],
+): AppData => {
+  if (
+    orderedIds.length !== source.sections.length ||
+    new Set(orderedIds).size !== orderedIds.length ||
+    orderedIds.some((id) => !source.sections.some((section) => section.id === id))
+  ) {
+    throw new Error("板块顺序无效");
+  }
+  const data = cloneData(source);
+  const byId = new Map(data.sections.map((section) => [section.id, section]));
+  data.sections = orderedIds.map((id) => byId.get(id)!);
+  return data;
+};
+
 export const getRecordCount = (data: AppData, sectionId?: string): number =>
   sectionId
     ? data.entries.filter((entry) => entry.sectionId === sectionId).length

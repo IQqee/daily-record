@@ -83,10 +83,14 @@ export class IndexedDbRepository implements RecordRepository {
     const schemaRequest = transaction
       .objectStore(META_STORE)
       .get("schemaVersion") as IDBRequest<unknown>;
-    const [sections, entries, schemaVersion] = await Promise.all([
+    const orderRequest = transaction
+      .objectStore(META_STORE)
+      .get("sectionOrder") as IDBRequest<unknown>;
+    const [sections, entries, schemaVersion, savedOrder] = await Promise.all([
       requestResult(sectionsRequest),
       requestResult(entriesRequest),
       requestResult(schemaRequest),
+      requestResult(orderRequest),
     ]);
     await completed;
 
@@ -108,10 +112,19 @@ export class IndexedDbRepository implements RecordRepository {
           }
         : { ...section, color: canonicalColor(section.color) },
     );
+    const order = Array.isArray(savedOrder)
+      ? new Map(
+          savedOrder
+            .filter((id): id is string => typeof id === "string")
+            .map((id, index) => [id, index]),
+        )
+      : new Map<string, number>();
     return {
       schemaVersion: DATA_SCHEMA_VERSION,
       sections: normalizedSections.sort(
         (left, right) =>
+          (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+            (order.get(right.id) ?? Number.MAX_SAFE_INTEGER) ||
           Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
           left.id.localeCompare(right.id),
       ),
@@ -141,6 +154,9 @@ export class IndexedDbRepository implements RecordRepository {
       transaction
         .objectStore(META_STORE)
         .put(DATA_SCHEMA_VERSION, "schemaVersion");
+      transaction
+        .objectStore(META_STORE)
+        .put(data.sections.map((section) => section.id), "sectionOrder");
     } catch (error) {
       try {
         transaction.abort();

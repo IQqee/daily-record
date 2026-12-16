@@ -52,9 +52,11 @@ describe("iPhone 日历颜色与旧数据映射", () => {
       soft: "#FECCDB",
       ink: "#561C2D",
     });
-    const custom = getColorDisplay("#12ABEF");
-    assert.equal(custom.value, "#12ABEF");
-    assert.notEqual(custom.soft, custom.value);
-    assert.notEqual(custom.ink, "#000000");
+    assert.deepEqual(getColorDisplay("#12ABEF"), {
+      value: "#12ABEF",
+      soft: "#C6EBFB",
+      ink: "#154053",
+    });
+    assert.equal(getColorDisplay("#12abef").value, "#12ABEF");
   });
 });

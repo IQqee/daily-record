@@ -28,6 +28,7 @@ import {
   getEntry,
   getRecordCount,
   modeSummary,
+  reorderSections,
   setDurationRecord,
   setQuantityRecord,
   setSubcategoryRecord,
@@ -78,6 +79,12 @@ interface ConfirmOptions {
   danger?: boolean;
 }
 
+interface CustomPickerState {
+  action: "pick-section-color" | "pick-draft-sub-color";
+  subcategoryId?: string;
+  draftColor: string;
+}
+
 const appRoot = document.querySelector<HTMLDivElement>("#app");
 const toastRoot = document.querySelector<HTMLDivElement>("#toast-root");
 const confirmRoot = document.querySelector<HTMLDivElement>("#confirm-root");
@@ -90,6 +97,7 @@ let store: RecordStore;
 let page: Page = "calendar";
 let selectedDate: string | null = null;
 let editor: EditorState | null = null;
+let customPicker: CustomPickerState | null = null;
 let activeSectionId: string | null = null;
 const initialDate = new Date();
 const defaultMonth = {
@@ -100,6 +108,25 @@ const visibleMonths = new Map<string, { year: number; month: number }>();
 let toastTimer: number | undefined;
 let focusAfterRenderKey: string | null = null;
 let lastPointerRecordKey: string | null = null;
+
+interface ReorderGesture {
+  source: "settings" | "calendar";
+  touchId: number;
+  sectionId: string;
+  item: HTMLElement;
+  container: HTMLElement;
+  startX: number;
+  startY: number;
+  clientX: number;
+  clientY: number;
+  startScroll: number;
+  active: boolean;
+  timer: number;
+  frame: number;
+}
+
+let reorderGesture: ReorderGesture | null = null;
+let suppressClickUntil = 0;
 
 const monthForSection = (sectionId: string): { year: number; month: number } => {
   const existing = visibleMonths.get(sectionId);
@@ -322,7 +349,9 @@ const renderCalendarPage = (data: AppData, today: Date): string => {
                 (item) =>
                   `<button type="button" class="section-tab ${
                     item.id === section?.id ? "is-active" : ""
-                  }" data-action="select-section" data-section="${escapeHtml(
+                  }" data-section-id="${escapeHtml(
+                    item.id,
+                  )}" data-action="select-section" data-section="${escapeHtml(
                     item.id,
                   )}" aria-current="${
                     item.id === section?.id ? "page" : "false"
@@ -534,27 +563,7 @@ const renderDateSheet = (
   data: AppData,
   date: string,
   section: Section | null,
-): string => {
-  const sheetSwitcher =
-    data.sections.length > 1
-      ? `<nav class="section-switcher sheet-section-switcher" data-scroll-key="sheet-sections" aria-label="切换记录板块">
-          <div class="section-tabs">
-            ${data.sections
-              .map(
-                (item) =>
-                  `<button type="button" class="section-tab ${
-                    item.id === section?.id ? "is-active" : ""
-                  }" data-action="select-sheet-section" data-section="${escapeHtml(
-                    item.id,
-                  )}"><span class="tab-dot" style="${colorVariables(
-                    item.color,
-                  )}"></span><span>${escapeHtml(item.name)}</span></button>`,
-              )
-              .join("")}
-          </div>
-        </nav>`
-      : "";
-  return `
+): string => `
     <div class="modal-layer sheet-layer">
       <button type="button" class="modal-backdrop" data-action="close-sheet" aria-label="关闭日期编辑"></button>
       <section class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
@@ -568,7 +577,6 @@ const renderDateSheet = (
             "close",
           )}</button>
         </header>
-        ${sheetSwitcher}
         <div class="sheet-body" data-scroll-key="sheet-body">${renderDateControls(
           data,
           date,
@@ -581,7 +589,6 @@ const renderDateSheet = (
         }
       </section>
     </div>`;
-};
 
 const renderSettingsPage = (data: AppData): string => {
   const sections =
@@ -597,7 +604,9 @@ const renderSettingsPage = (data: AppData): string => {
       : `<div class="section-list">${data.sections
           .map((section) => {
             const count = getRecordCount(data, section.id);
-            return `<article class="section-row">
+            return `<article class="section-row" data-section-id="${escapeHtml(
+              section.id,
+            )}">
               <div class="section-main">
                 <span class="color-dot color-dot-large" style="${colorVariables(
                   section.color,
@@ -693,9 +702,9 @@ const paletteMarkup = (
           }</span>
         </button>`;
       }).join("")}
-      <label class="color-row color-row-custom ${
+      <button type="button" class="color-row color-row-custom ${
         customSelected ? "is-selected" : ""
-      }">
+      }" data-action="open-custom-color" data-color-action="${action}" ${targetAttribute} aria-pressed="${customSelected}">
         <span class="color-row-swatch ${
           customSelected ? "" : "is-empty"
         }" style="--swatch:${customValue}" aria-hidden="true"></span>
@@ -703,9 +712,36 @@ const paletteMarkup = (
         <span class="color-row-check" aria-hidden="true">${
           customSelected ? "✓" : ""
         }</span>
-        <input class="native-color-input" type="color" value="${customValue}" data-custom-color-action="${action}" ${targetAttribute} aria-label="选择自定义颜色">
-      </label>
+      </button>
     </div>`;
+};
+
+const CUSTOM_GRID_COLORS = [
+  "#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#00C7BE", "#32ADE6",
+  "#007AFF", "#5856D6", "#AF52DE", "#FF2D55", "#A2845E", "#8E8E93",
+  "#FFB3BA", "#FFD6A5", "#FDFFB6", "#CAFFBF", "#9BF6FF", "#A0C4FF",
+  "#BDB2FF", "#FFC6FF", "#D9ED92", "#B5E48C", "#99D98C", "#76C893",
+  "#F4A261", "#E76F51", "#CDB4DB", "#BDE0FE", "#D8F3DC", "#E9C46A",
+] as const;
+
+const renderCustomPicker = (): string => {
+  if (!customPicker) return "";
+  const selected = normalizeColor(customPicker.draftColor) ?? CUSTOM_GRID_COLORS[0];
+  return `<div class="custom-color-layer">
+    <button type="button" class="custom-color-backdrop" data-action="close-custom-color" aria-label="关闭自定义颜色"></button>
+    <section class="custom-color-dialog" role="dialog" aria-modal="true" aria-labelledby="custom-color-title">
+      <header class="custom-color-header">
+        <span class="custom-color-spacer" aria-hidden="true"></span>
+        <h2 id="custom-color-title">颜色</h2>
+        <button type="button" class="icon-button" data-action="close-custom-color" aria-label="关闭">${icon("close")}</button>
+      </header>
+      <div class="custom-color-grid" role="group" aria-label="自定义颜色">
+        ${CUSTOM_GRID_COLORS.map((color) => `<button type="button" class="custom-color-swatch ${
+          color === selected ? "is-selected" : ""
+        }" style="--swatch:${color}" data-action="choose-custom-swatch" data-color="${color}" aria-label="${color}" aria-pressed="${color === selected}"></button>`).join("")}
+      </div>
+    </section>
+  </div>`;
 };
 
 const renderDraftSubcategories = (draft: SectionDraft): string => {
@@ -749,10 +785,7 @@ const renderDraftSubcategories = (draft: SectionDraft): string => {
 
   return `<div class="draft-subcategories">
     <div class="subsection-heading">
-      <div>
-        <h3>亚类</h3>
-        <p>每天可以选择多个，也可以一个都不选。</p>
-      </div>
+      <h3>亚类</h3>
       <button type="button" class="small-add" data-action="add-draft-subcategory">${icon(
         "plus",
       )}添加</button>
@@ -809,7 +842,6 @@ const renderEditor = (): string => {
                   <input id="quantity-unit" class="text-input" type="text" maxlength="20" autocomplete="off" placeholder="例如：杯、ml、次" value="${escapeHtml(
                     draft.quantityUnit,
                   )}" data-draft-field="quantityUnit">
-                  <p class="field-help">记录时仍可选择或填写其他单位。</p>
                 </div>`
               : ""
           }
@@ -829,7 +861,6 @@ const renderEditor = (): string => {
                       draft.durationUnit === "hours"
                     }">小时</button>
                   </div>
-                  <p class="field-help">每天都可直接填写小时和分钟。</p>
                 </div>`
               : ""
           }
@@ -977,6 +1008,27 @@ const renderApp = (): void => {
   }
 };
 
+const rerenderEditorLocally = (): void => {
+  const current = appRoot.querySelector<HTMLElement>(".editor-layer");
+  if (!current || !editor) return;
+  const body = current.querySelector<HTMLElement>(".editor-body");
+  const scrollTop = body?.scrollTop ?? 0;
+  const scrollLeft = body?.scrollLeft ?? 0;
+  current.outerHTML = renderEditor();
+  const nextBody = appRoot.querySelector<HTMLElement>(".editor-body");
+  if (nextBody) {
+    nextBody.scrollTop = scrollTop;
+    nextBody.scrollLeft = scrollLeft;
+  }
+};
+
+const closeEditorLocally = (): void => {
+  editor = null;
+  customPicker = null;
+  appRoot.querySelector(".editor-layer")?.remove();
+  appRoot.querySelector(".custom-color-layer")?.remove();
+};
+
 const handleStoreUpdate = (): void => {
   if (page === "calendar" && selectedDate && appRoot.querySelector(".bottom-sheet")) {
     refreshCalendarBehindSheet();
@@ -986,6 +1038,7 @@ const handleStoreUpdate = (): void => {
 };
 
 const openCreateEditor = (): void => {
+  customPicker = null;
   editor = {
     sectionId: null,
     draft: {
@@ -1013,6 +1066,7 @@ const openEditEditor = (sectionId: string): void => {
     showToast("找不到这个板块", "error");
     return;
   }
+  customPicker = null;
   editor = {
     sectionId,
     draft: draftFromSection(section),
@@ -1106,6 +1160,9 @@ const saveEditor = async (): Promise<void> => {
     }
   }
 
+  editor = null;
+  customPicker = null;
+  appRoot.querySelector(".custom-color-layer")?.remove();
   try {
     if (currentEditor.sectionId) {
       const sectionId = currentEditor.sectionId;
@@ -1123,10 +1180,11 @@ const saveEditor = async (): Promise<void> => {
         );
       if (created) activeSectionId = created.id;
     }
-    editor = null;
     renderApp();
     showToast(currentEditor.sectionId ? "板块已更新" : "板块已创建");
   } catch (error) {
+    editor = currentEditor;
+    renderApp();
     showToast(errorMessage(error), "error");
   }
 };
@@ -1143,7 +1201,7 @@ const deleteEditorSubcategory = async (subcategoryId: string): Promise<void> => 
     if (editor.editingSubcategoryId === subcategoryId) {
       editor.editingSubcategoryId = null;
     }
-    renderApp();
+    rerenderEditorLocally();
     return;
   }
   const sectionName = editor.draft.name.trim() || "这个板块";
@@ -1160,7 +1218,7 @@ const deleteEditorSubcategory = async (subcategoryId: string): Promise<void> => 
   if (editor.editingSubcategoryId === subcategoryId) {
     editor.editingSubcategoryId = null;
   }
-  renderApp();
+  rerenderEditorLocally();
 };
 
 const finishDraftSubcategory = (): void => {
@@ -1174,7 +1232,7 @@ const finishDraftSubcategory = (): void => {
   }
   item.name = item.name.trim();
   editor.editingSubcategoryId = null;
-  renderApp();
+  rerenderEditorLocally();
 };
 
 const removeSection = async (sectionId: string): Promise<void> => {
@@ -1383,12 +1441,6 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
         renderApp();
       }
       break;
-    case "select-sheet-section":
-      if (button.dataset.section && selectedDate) {
-        activeSectionId = button.dataset.section;
-        renderApp();
-      }
-      break;
     case "previous-month": {
       if (!currentSection) break;
       const month = monthForSection(currentSection.id);
@@ -1483,14 +1535,106 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       }
       break;
     case "close-editor":
-      editor = null;
-      renderApp();
+      closeEditorLocally();
       break;
+    case "open-custom-color": {
+      if (
+        !editor ||
+        (button.dataset.colorAction !== "pick-section-color" &&
+          button.dataset.colorAction !== "pick-draft-sub-color")
+      ) {
+        return;
+      }
+      readDraftInputs();
+      const action = button.dataset.colorAction as CustomPickerState["action"];
+      const subcategoryId = button.dataset.subcategory;
+      const currentColor =
+        action === "pick-section-color"
+          ? editor.draft.color
+          : editor.draft.subcategories.find((item) => item.id === subcategoryId)
+              ?.color ?? PRESET_COLORS[0].value;
+      customPicker = {
+        action,
+        subcategoryId,
+        draftColor: normalizeColor(currentColor) ?? PRESET_COLORS[0].value,
+      };
+      appRoot.insertAdjacentHTML("beforeend", renderCustomPicker());
+      break;
+    }
+    case "choose-custom-swatch":
+      if (!customPicker || !button.dataset.color) return;
+      customPicker.draftColor = button.dataset.color;
+      if (editor) {
+        readDraftInputs();
+        if (customPicker.action === "pick-section-color") {
+          editor.draft.color = button.dataset.color;
+        } else {
+          const subcategory = editor.draft.subcategories.find(
+            (item) => item.id === customPicker?.subcategoryId,
+          );
+          if (subcategory) subcategory.color = button.dataset.color;
+        }
+      }
+      appRoot
+        .querySelectorAll<HTMLButtonElement>(".custom-color-swatch")
+        .forEach((swatch) => {
+          const selected = swatch.dataset.color === button.dataset.color;
+          swatch.classList.toggle("is-selected", selected);
+          swatch.setAttribute("aria-pressed", String(selected));
+        });
+      const trigger = [
+        ...appRoot.querySelectorAll<HTMLButtonElement>(
+          '[data-action="open-custom-color"]',
+        ),
+      ].find(
+        (candidate) =>
+          candidate.dataset.colorAction === customPicker?.action &&
+          (customPicker?.subcategoryId
+            ? candidate.dataset.subcategory === customPicker.subcategoryId
+            : !candidate.dataset.subcategory),
+      );
+      if (trigger) {
+        const colorList = trigger.closest(".color-list");
+        colorList
+          ?.querySelectorAll<HTMLButtonElement>(".color-row:not(.color-row-custom)")
+          .forEach((row) => {
+            row.classList.remove("is-selected");
+            row.setAttribute("aria-pressed", "false");
+            const check = row.querySelector(".color-row-check");
+            if (check) check.textContent = "";
+          });
+        trigger.classList.add("is-selected");
+        trigger.setAttribute("aria-pressed", "true");
+        const triggerSwatch =
+          trigger.querySelector<HTMLElement>(".color-row-swatch");
+        triggerSwatch?.classList.remove("is-empty");
+        triggerSwatch?.style.setProperty("--swatch", button.dataset.color);
+        const triggerCheck = trigger.querySelector(".color-row-check");
+        if (triggerCheck) triggerCheck.textContent = "✓";
+      }
+      break;
+    case "close-custom-color": {
+      if (!customPicker || !editor) return;
+      const picker = customPicker;
+      readDraftInputs();
+      if (picker.action === "pick-section-color") {
+        editor.draft.color = picker.draftColor;
+      } else {
+        const subcategory = editor.draft.subcategories.find(
+          (item) => item.id === picker.subcategoryId,
+        );
+        if (subcategory) subcategory.color = picker.draftColor;
+      }
+      customPicker = null;
+      appRoot.querySelector(".custom-color-layer")?.remove();
+      rerenderEditorLocally();
+      break;
+    }
     case "pick-section-color":
       if (!editor || !button.dataset.color) return;
       readDraftInputs();
       editor.draft.color = button.dataset.color;
-      renderApp();
+      rerenderEditorLocally();
       break;
     case "pick-draft-sub-color": {
       if (!editor || !button.dataset.color || !button.dataset.subcategory) return;
@@ -1499,7 +1643,7 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
         (item) => item.id === button.dataset.subcategory,
       );
       if (sub) sub.color = button.dataset.color;
-      renderApp();
+      rerenderEditorLocally();
       break;
     }
     case "pick-mode": {
@@ -1521,14 +1665,14 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       } else if (editor.draft.mode !== "subcategories") {
         editor.editingSubcategoryId = null;
       }
-      renderApp();
+      rerenderEditorLocally();
       break;
     }
     case "pick-duration-unit":
       if (!editor || !button.dataset.unit) return;
       readDraftInputs();
       editor.draft.durationUnit = button.dataset.unit as DurationInputUnit;
-      renderApp();
+      rerenderEditorLocally();
       break;
     case "add-draft-subcategory": {
       if (!editor) return;
@@ -1541,7 +1685,7 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
         isNew: true,
       });
       editor.editingSubcategoryId = id;
-      renderApp();
+      rerenderEditorLocally();
       window.requestAnimationFrame(() =>
         document.querySelector<HTMLInputElement>(`#sub-name-${id}`)?.focus(),
       );
@@ -1551,7 +1695,7 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       if (!editor || !button.dataset.subcategory) return;
       readDraftInputs();
       editor.editingSubcategoryId = button.dataset.subcategory;
-      renderApp();
+      rerenderEditorLocally();
       window.requestAnimationFrame(() =>
         document
           .querySelector<HTMLInputElement>(
@@ -1582,6 +1726,239 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       break;
   }
 };
+
+const stopReorderGesture = (gesture: ReorderGesture): void => {
+  window.clearTimeout(gesture.timer);
+  window.cancelAnimationFrame(gesture.frame);
+  gesture.item.classList.remove("is-reorder-active");
+  gesture.item.style.transform = "";
+  document.body.classList.remove("is-reordering");
+};
+
+const reorderOrderAtPointer = (
+  gesture: ReorderGesture,
+  items: HTMLElement[],
+): string[] => {
+  const others = items.filter((item) => item.dataset.sectionId !== gesture.sectionId);
+  let insertion = others.length;
+  for (let index = 0; index < others.length; index += 1) {
+    const rect = others[index].getBoundingClientRect();
+    const midpoint =
+      gesture.source === "settings"
+        ? rect.top + rect.height / 2
+        : rect.left + rect.width / 2;
+    const pointer = gesture.source === "settings" ? gesture.clientY : gesture.clientX;
+    if (pointer < midpoint) {
+      insertion = index;
+      break;
+    }
+  }
+  const ids = others.map((item) => item.dataset.sectionId!);
+  ids.splice(insertion, 0, gesture.sectionId);
+  return ids;
+};
+
+const updateReorderVisual = (gesture: ReorderGesture): void => {
+  if (!gesture.active) return;
+  const delta =
+    gesture.source === "settings"
+      ? gesture.clientY - gesture.startY + (gesture.container.scrollTop - gesture.startScroll)
+      : gesture.clientX - gesture.startX + (gesture.container.scrollLeft - gesture.startScroll);
+  gesture.item.style.transform =
+    gesture.source === "settings"
+      ? `translate3d(0, ${delta}px, 0)`
+      : `translate3d(${delta}px, 0, 0)`;
+};
+
+const runReorderFrame = (gesture: ReorderGesture): void => {
+  if (!reorderGesture || reorderGesture !== gesture || !gesture.active) return;
+  const rect = gesture.container.getBoundingClientRect();
+  if (gesture.source === "settings") {
+    const edge = 64;
+    let speed = 0;
+    if (gesture.clientY < rect.top + edge) {
+      speed = -Math.min(9, Math.ceil((rect.top + edge - gesture.clientY) / 5));
+    } else if (gesture.clientY > rect.bottom - edge) {
+      speed = Math.min(9, Math.ceil((gesture.clientY - (rect.bottom - edge)) / 5));
+    }
+    if (speed) gesture.container.scrollTop += speed;
+  } else {
+    const edge = 46;
+    let speed = 0;
+    if (gesture.clientX < rect.left + edge) {
+      speed = -Math.min(9, Math.ceil((rect.left + edge - gesture.clientX) / 4));
+    } else if (gesture.clientX > rect.right - edge) {
+      speed = Math.min(9, Math.ceil((gesture.clientX - (rect.right - edge)) / 4));
+    }
+    if (speed) gesture.container.scrollLeft += speed;
+  }
+  updateReorderVisual(gesture);
+  gesture.frame = window.requestAnimationFrame(() => runReorderFrame(gesture));
+};
+
+const finishReorderGesture = (gesture: ReorderGesture, persist: boolean): void => {
+  stopReorderGesture(gesture);
+  if (reorderGesture === gesture) reorderGesture = null;
+  if (!persist || !gesture.active) return;
+  suppressClickUntil = performance.now() + 350;
+  const itemSelector =
+    gesture.source === "settings"
+      ? ".section-row[data-section-id]"
+      : ".section-tabs .section-tab[data-section-id]";
+  const items = [...gesture.container.querySelectorAll<HTMLElement>(itemSelector)];
+  const orderedIds = reorderOrderAtPointer(gesture, items);
+  const currentIds = store.snapshot().sections.map((section) => section.id);
+  if (orderedIds.every((id, index) => id === currentIds[index])) return;
+
+  const itemMap = new Map(items.map((item) => [item.dataset.sectionId!, item]));
+  orderedIds.forEach((id) => {
+    const item = itemMap.get(id);
+    if (!item) return;
+    if (gesture.source === "settings") gesture.container.append(item);
+    else gesture.container.querySelector(".section-tabs")?.append(item);
+  });
+  const scrollTop = gesture.source === "settings" ? gesture.container.scrollTop : 0;
+  const scrollLeft = gesture.source === "calendar" ? gesture.container.scrollLeft : 0;
+  void store
+    .mutate((current) => reorderSections(current, orderedIds))
+    .then(() => {
+      const restored = appRoot.querySelector<HTMLElement>(
+        gesture.source === "settings" ? ".settings-scroll" : ".calendar-page .section-switcher",
+      );
+      if (!restored) return;
+      if (gesture.source === "settings") restored.scrollTop = scrollTop;
+      else restored.scrollLeft = scrollLeft;
+    })
+    .catch((error) => {
+      showToast(errorMessage(error), "error");
+      renderApp();
+    });
+};
+
+const beginReorderGesture = (touch: Touch, target: Element): void => {
+  if (reorderGesture || editor) return;
+  const row =
+    page === "settings" && !target.closest("button, input, textarea, select, label, .color-list, .section-actions")
+      ? target.closest<HTMLElement>(".section-row[data-section-id]")
+      : null;
+  const tab =
+    page === "calendar" && !selectedDate
+      ? target.closest<HTMLElement>(".calendar-page .section-tab[data-section-id]")
+      : null;
+  const item = row ?? tab;
+  if (!item || !item.dataset.sectionId) return;
+  const source = row ? "settings" : "calendar";
+  if (source === "settings" && touch.clientX <= 24) return;
+  const container =
+    source === "settings"
+      ? appRoot.querySelector<HTMLElement>(".settings-scroll")
+      : appRoot.querySelector<HTMLElement>(".calendar-page .section-switcher");
+  if (!container || store.snapshot().sections.length < 2) return;
+  const gesture: ReorderGesture = {
+    source,
+    touchId: touch.identifier,
+    sectionId: item.dataset.sectionId,
+    item,
+    container,
+    startX: touch.clientX,
+    startY: touch.clientY,
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+    startScroll: source === "settings" ? container.scrollTop : container.scrollLeft,
+    active: false,
+    timer: 0,
+    frame: 0,
+  };
+  gesture.timer = window.setTimeout(() => {
+    if (reorderGesture !== gesture) return;
+    gesture.active = true;
+    gesture.item.classList.add("is-reorder-active");
+    document.body.classList.add("is-reordering");
+    suppressClickUntil = performance.now() + 10_000;
+    gesture.frame = window.requestAnimationFrame(() => runReorderFrame(gesture));
+  }, 520);
+  reorderGesture = gesture;
+};
+
+appRoot.addEventListener("touchstart", (event) => {
+  if (event.touches.length !== 1) return;
+  const target = event.target as Element | null;
+  if (target) beginReorderGesture(event.touches[0], target);
+}, { passive: true });
+
+appRoot.addEventListener("touchmove", (event) => {
+  const gesture = reorderGesture;
+  if (!gesture) return;
+  const touch = [...event.touches].find((item) => item.identifier === gesture.touchId);
+  if (!touch) return;
+  if (!gesture.active) {
+    if (Math.hypot(touch.clientX - gesture.startX, touch.clientY - gesture.startY) > 8) {
+      stopReorderGesture(gesture);
+      reorderGesture = null;
+    }
+    return;
+  }
+  const rect = gesture.container.getBoundingClientRect();
+  const outside =
+    gesture.source === "settings"
+      ? touch.clientX < rect.left - 24 ||
+        touch.clientX > rect.right + 24 ||
+        touch.clientY < -12 ||
+        touch.clientY > window.innerHeight + 12
+      : touch.clientX < -12 ||
+        touch.clientX > window.innerWidth + 12 ||
+        touch.clientY < rect.top - 48 ||
+        touch.clientY > rect.bottom + 48;
+  if (outside) {
+    finishReorderGesture(gesture, false);
+    return;
+  }
+  if (event.cancelable) event.preventDefault();
+  gesture.clientX = touch.clientX;
+  gesture.clientY = touch.clientY;
+  updateReorderVisual(gesture);
+}, { passive: false });
+
+appRoot.addEventListener("touchend", (event) => {
+  const gesture = reorderGesture;
+  if (!gesture) return;
+  const ended = [...event.changedTouches].some(
+    (touch) => touch.identifier === gesture.touchId,
+  );
+  if (!ended) return;
+  finishReorderGesture(gesture, true);
+});
+
+appRoot.addEventListener("touchcancel", (event) => {
+  const gesture = reorderGesture;
+  if (!gesture) return;
+  const cancelled = [...event.changedTouches].some(
+    (touch) => touch.identifier === gesture.touchId,
+  );
+  if (cancelled) finishReorderGesture(gesture, false);
+});
+
+window.addEventListener("blur", () => {
+  if (reorderGesture) finishReorderGesture(reorderGesture, false);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && reorderGesture) finishReorderGesture(reorderGesture, false);
+});
+
+appRoot.addEventListener("click", (event) => {
+  if (performance.now() < suppressClickUntil) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+  const target = event.target as Element | null;
+  const row =
+    page === "settings" && !editor && !target?.closest(".section-actions, button, input, label")
+      ? target?.closest<HTMLElement>(".section-row[data-section-id]")
+      : null;
+  if (row?.dataset.sectionId) openEditEditor(row.dataset.sectionId);
+}, true);
 
 appRoot.addEventListener("click", (event) => {
   void handleClick(event);
@@ -1618,23 +1995,6 @@ appRoot.addEventListener("change", (event) => {
 
 appRoot.addEventListener("change", (event) => {
   const target = event.target as HTMLInputElement | null;
-  if (target?.matches("[data-custom-color-action]")) {
-    const color = normalizeColor(target.value);
-    if (color && editor) {
-      readDraftInputs();
-      if (target.dataset.customColorAction === "pick-section-color") {
-        editor.draft.color = color;
-      } else {
-        const subcategoryId = target.dataset.subcategory;
-        const subcategory = editor.draft.subcategories.find(
-          (item) => item.id === subcategoryId,
-        );
-        if (subcategory) subcategory.color = color;
-      }
-      renderApp();
-    }
-    return;
-  }
   if (target?.id === "import-file" && target.files?.[0]) {
     const file = target.files[0];
     target.value = "";
