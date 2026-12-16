@@ -744,12 +744,14 @@ const renderCustomPicker = (): string => {
   </div>`;
 };
 
-const renderDraftSubcategories = (draft: SectionDraft): string => {
+const renderDraftSubcategoriesContent = (draft: SectionDraft): string => {
   const rows = draft.subcategories
     .map((subcategory, index) => {
       const isEditing = editor?.editingSubcategoryId === subcategory.id;
       if (isEditing) {
-        return `<div class="subcategory-edit-card">
+        return `<div class="subcategory-edit-card" data-subcategory-id="${escapeHtml(
+          subcategory.id,
+        )}">
           <label class="field-label" for="sub-name-${subcategory.id}">亚类名称</label>
           <input id="sub-name-${subcategory.id}" class="text-input" type="text" maxlength="30" autocomplete="off" placeholder="例如：基础护肤" value="${escapeHtml(
             subcategory.name,
@@ -766,7 +768,9 @@ const renderDraftSubcategories = (draft: SectionDraft): string => {
           </div>
         </div>`;
       }
-      return `<div class="subcategory-row">
+      return `<div class="subcategory-row" data-subcategory-id="${escapeHtml(
+        subcategory.id,
+      )}">
         <span class="color-dot" style="${colorVariables(subcategory.color)}"></span>
         <span class="subcategory-name ${
           subcategory.name.trim() ? "" : "is-placeholder"
@@ -783,23 +787,26 @@ const renderDraftSubcategories = (draft: SectionDraft): string => {
     })
     .join("");
 
-  return `<div class="draft-subcategories">
-    <div class="subsection-heading">
+  return `<div class="subsection-heading">
       <h3>亚类</h3>
       <button type="button" class="small-add" data-action="add-draft-subcategory">${icon(
         "plus",
       )}添加</button>
     </div>
-    <div class="subcategory-list">${rows}</div>
-  </div>`;
+    <div class="subcategory-list">${rows}</div>`;
 };
+
+const renderDraftSubcategories = (draft: SectionDraft): string =>
+  `<div class="draft-subcategories" data-editor-subcategories>${renderDraftSubcategoriesContent(
+    draft,
+  )}</div>`;
 
 const renderEditor = (): string => {
   if (!editor) return "";
   const { draft, sectionId } = editor;
   const isCreating = sectionId === null;
   return `
-    <div class="modal-layer editor-layer">
+    <div class="modal-layer editor-layer is-entering">
       <button type="button" class="modal-backdrop" data-action="close-editor" aria-label="关闭板块编辑"></button>
       <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="editor-title">
         <header class="editor-header">
@@ -835,40 +842,36 @@ const renderEditor = (): string => {
                 .join("")}
             </div>
           </div>
-          ${
-            draft.mode === "quantity"
-              ? `<div class="field-block">
-                  <label class="field-label" for="quantity-unit">默认单位</label>
-                  <input id="quantity-unit" class="text-input" type="text" maxlength="20" autocomplete="off" placeholder="例如：杯、ml、次" value="${escapeHtml(
-                    draft.quantityUnit,
-                  )}" data-draft-field="quantityUnit">
-                </div>`
-              : ""
-          }
-          ${
-            draft.mode === "duration"
-              ? `<div class="field-block">
-                  <span class="field-label">主要显示单位</span>
-                  <div class="mode-picker mode-picker-two" role="group" aria-label="时长主要显示单位">
-                    <button type="button" class="mode-button ${
-                      draft.durationUnit === "minutes" ? "is-selected" : ""
-                    }" data-action="pick-duration-unit" data-unit="minutes" aria-pressed="${
-                      draft.durationUnit === "minutes"
-                    }">分钟</button>
-                    <button type="button" class="mode-button ${
-                      draft.durationUnit === "hours" ? "is-selected" : ""
-                    }" data-action="pick-duration-unit" data-unit="hours" aria-pressed="${
-                      draft.durationUnit === "hours"
-                    }">小时</button>
-                  </div>
-                </div>`
-              : ""
-          }
-          ${
-            draft.mode === "subcategories"
-              ? renderDraftSubcategories(draft)
-              : ""
-          }
+          <div class="field-block" data-editor-section="quantity" ${
+            draft.mode === "quantity" ? "" : "hidden"
+          }>
+            <label class="field-label" for="quantity-unit">默认单位</label>
+            <input id="quantity-unit" class="text-input" type="text" maxlength="20" autocomplete="off" placeholder="例如：杯、ml、次" value="${escapeHtml(
+              draft.quantityUnit,
+            )}" data-draft-field="quantityUnit">
+          </div>
+          <div class="field-block" data-editor-section="duration" ${
+            draft.mode === "duration" ? "" : "hidden"
+          }>
+            <span class="field-label">主要显示单位</span>
+            <div class="mode-picker mode-picker-two" role="group" aria-label="时长主要显示单位">
+              <button type="button" class="mode-button ${
+                draft.durationUnit === "minutes" ? "is-selected" : ""
+              }" data-action="pick-duration-unit" data-unit="minutes" aria-pressed="${
+                draft.durationUnit === "minutes"
+              }">分钟</button>
+              <button type="button" class="mode-button ${
+                draft.durationUnit === "hours" ? "is-selected" : ""
+              }" data-action="pick-duration-unit" data-unit="hours" aria-pressed="${
+                draft.durationUnit === "hours"
+              }">小时</button>
+            </div>
+          </div>
+          <div class="field-block" data-editor-section="subcategories" ${
+            draft.mode === "subcategories" ? "" : "hidden"
+          }>
+            ${renderDraftSubcategories(draft)}
+          </div>
         </div>
         <footer class="editor-footer">
           <button type="button" class="button button-quiet" data-action="close-editor">取消</button>
@@ -995,6 +998,7 @@ const renderApp = (): void => {
   }
   if (editor) markup += renderEditor();
   appRoot.innerHTML = markup;
+  if (editor) armEditorEntrance();
   restoreScrollPositions(positions);
   if (focusAfterRenderKey) {
     const key = focusAfterRenderKey;
@@ -1008,18 +1012,128 @@ const renderApp = (): void => {
   }
 };
 
-const rerenderEditorLocally = (): void => {
-  const current = appRoot.querySelector<HTMLElement>(".editor-layer");
-  if (!current || !editor) return;
-  const body = current.querySelector<HTMLElement>(".editor-body");
-  const scrollTop = body?.scrollTop ?? 0;
-  const scrollLeft = body?.scrollLeft ?? 0;
-  current.outerHTML = renderEditor();
-  const nextBody = appRoot.querySelector<HTMLElement>(".editor-body");
-  if (nextBody) {
-    nextBody.scrollTop = scrollTop;
-    nextBody.scrollLeft = scrollLeft;
+const armEditorEntrance = (): void => {
+  const layer = appRoot.querySelector<HTMLElement>(".editor-layer.is-entering");
+  const modal = layer?.querySelector<HTMLElement>(".editor-modal");
+  if (!layer || !modal) return;
+  let finished = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
+    layer.classList.remove("is-entering");
+    modal.removeEventListener("animationend", finish);
+  };
+  modal.addEventListener("animationend", finish);
+  window.setTimeout(finish, 260);
+};
+
+const updateColorListLocally = (action: string, subcategoryId?: string): void => {
+  if (!editor) return;
+  const selected =
+    action === "pick-section-color"
+      ? editor.draft.color
+      : editor.draft.subcategories.find((item) => item.id === subcategoryId)?.color ??
+        PRESET_COLORS[0].value;
+  const trigger = [
+    ...appRoot.querySelectorAll<HTMLButtonElement>(
+      '[data-action="open-custom-color"]',
+    ),
+  ].find(
+    (candidate) =>
+      candidate.dataset.colorAction === action &&
+      (subcategoryId
+        ? candidate.dataset.subcategory === subcategoryId
+        : !candidate.dataset.subcategory),
+  );
+  const list = trigger?.closest(".color-list");
+  if (!trigger || !list) return;
+  list
+    .querySelectorAll<HTMLButtonElement>(".color-row:not(.color-row-custom)")
+    .forEach((row) => {
+      const isSelected = row.dataset.color === selected;
+      row.classList.toggle("is-selected", isSelected);
+      row.setAttribute("aria-pressed", String(isSelected));
+      const check = row.querySelector(".color-row-check");
+      if (check) check.textContent = isSelected ? "✓" : "";
+    });
+  const customSelected = !isPresetColor(selected);
+  trigger.classList.toggle("is-selected", customSelected);
+  trigger.setAttribute("aria-pressed", String(customSelected));
+  const customSwatch = trigger.querySelector<HTMLElement>(".color-row-swatch");
+  customSwatch?.classList.toggle("is-empty", !customSelected);
+  customSwatch?.style.setProperty("--swatch", customSelected ? selected : "#FFFFFF");
+  const customCheck = trigger.querySelector(".color-row-check");
+  if (customCheck) customCheck.textContent = customSelected ? "✓" : "";
+};
+
+const updateSubcategoriesRegion = (anchorSubcategoryId?: string): void => {
+  if (!editor) return;
+  const body = appRoot.querySelector<HTMLElement>(".editor-body");
+  const panel = body?.querySelector<HTMLElement>("[data-editor-subcategories]");
+  if (!body || !panel) return;
+  const anchorSelector = anchorSubcategoryId
+    ? `[data-subcategory-id="${anchorSubcategoryId}"]`
+    : '[data-action="add-draft-subcategory"]';
+  const beforeTop = panel.querySelector<HTMLElement>(anchorSelector)?.getBoundingClientRect().top;
+  panel.innerHTML = renderDraftSubcategoriesContent(editor.draft);
+  const afterTop = panel.querySelector<HTMLElement>(anchorSelector)?.getBoundingClientRect().top;
+  if (beforeTop !== undefined && afterTop !== undefined) {
+    body.scrollTop += afterTop - beforeTop;
   }
+};
+
+const updateEditorModeLocally = (anchorButton: HTMLButtonElement): void => {
+  if (!editor) return;
+  const body = appRoot.querySelector<HTMLElement>(".editor-body");
+  if (!body) return;
+  const anchorSelector = `[data-action="pick-mode"][data-mode="${editor.draft.mode}"]`;
+  const beforeTop = anchorButton.getBoundingClientRect().top;
+  body
+    .querySelectorAll<HTMLButtonElement>('[data-action="pick-mode"]')
+    .forEach((button) => {
+      const selected = button.dataset.mode === editor?.draft.mode;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+  body
+    .querySelectorAll<HTMLElement>("[data-editor-section]")
+    .forEach((section) => {
+      section.hidden = section.dataset.editorSection !== editor?.draft.mode;
+    });
+  if (editor.draft.mode === "subcategories" && editor.draft.subcategories.length === 0) {
+    const id = makeId();
+    editor.draft.subcategories.push({
+      id,
+      name: "",
+      color: nextPaletteColor([editor.draft.color]),
+      isNew: true,
+    });
+    editor.editingSubcategoryId = id;
+    updateSubcategoriesRegion();
+  }
+  const afterAnchor = body.querySelector<HTMLElement>(anchorSelector);
+  if (afterAnchor) {
+    const desiredScrollTop =
+      body.scrollTop + afterAnchor.getBoundingClientRect().top - beforeTop;
+    body.style.paddingBottom = "";
+    body.scrollTop = desiredScrollTop;
+    const scrollDeficit = Math.max(0, desiredScrollTop - body.scrollTop);
+    if (scrollDeficit > 0) {
+      body.style.paddingBottom = `calc(28px + ${Math.ceil(scrollDeficit + 0.5)}px)`;
+      body.scrollTop = desiredScrollTop;
+    }
+  }
+};
+
+const updateDurationUnitLocally = (): void => {
+  if (!editor) return;
+  appRoot
+    .querySelectorAll<HTMLButtonElement>('[data-action="pick-duration-unit"]')
+    .forEach((button) => {
+      const selected = button.dataset.unit === editor?.draft.durationUnit;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
 };
 
 const closeEditorLocally = (): void => {
@@ -1056,7 +1170,7 @@ const openCreateEditor = (): void => {
   editor.editingSubcategoryId = editor.draft.subcategories[0].id;
   renderApp();
   window.requestAnimationFrame(() => {
-    document.querySelector<HTMLInputElement>("#section-name")?.focus();
+    document.querySelector<HTMLInputElement>("#section-name")?.focus({ preventScroll: true });
   });
 };
 
@@ -1201,7 +1315,7 @@ const deleteEditorSubcategory = async (subcategoryId: string): Promise<void> => 
     if (editor.editingSubcategoryId === subcategoryId) {
       editor.editingSubcategoryId = null;
     }
-    rerenderEditorLocally();
+    updateSubcategoriesRegion();
     return;
   }
   const sectionName = editor.draft.name.trim() || "这个板块";
@@ -1218,7 +1332,7 @@ const deleteEditorSubcategory = async (subcategoryId: string): Promise<void> => 
   if (editor.editingSubcategoryId === subcategoryId) {
     editor.editingSubcategoryId = null;
   }
-  rerenderEditorLocally();
+  updateSubcategoriesRegion();
 };
 
 const finishDraftSubcategory = (): void => {
@@ -1232,7 +1346,7 @@ const finishDraftSubcategory = (): void => {
   }
   item.name = item.name.trim();
   editor.editingSubcategoryId = null;
-  rerenderEditorLocally();
+  updateSubcategoriesRegion(item.id);
 };
 
 const removeSection = async (sectionId: string): Promise<void> => {
@@ -1627,14 +1741,14 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       }
       customPicker = null;
       appRoot.querySelector(".custom-color-layer")?.remove();
-      rerenderEditorLocally();
+      updateColorListLocally(picker.action, picker.subcategoryId);
       break;
     }
     case "pick-section-color":
       if (!editor || !button.dataset.color) return;
       readDraftInputs();
       editor.draft.color = button.dataset.color;
-      rerenderEditorLocally();
+      updateColorListLocally("pick-section-color");
       break;
     case "pick-draft-sub-color": {
       if (!editor || !button.dataset.color || !button.dataset.subcategory) return;
@@ -1643,36 +1757,24 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
         (item) => item.id === button.dataset.subcategory,
       );
       if (sub) sub.color = button.dataset.color;
-      rerenderEditorLocally();
+      updateColorListLocally("pick-draft-sub-color", button.dataset.subcategory);
       break;
     }
     case "pick-mode": {
       if (!editor || !button.dataset.mode) return;
       readDraftInputs();
       editor.draft.mode = button.dataset.mode as RecordMode;
-      if (
-        editor.draft.mode === "subcategories" &&
-        editor.draft.subcategories.length === 0
-      ) {
-        const id = makeId();
-        editor.draft.subcategories.push({
-          id,
-          name: "",
-          color: nextPaletteColor([editor.draft.color]),
-          isNew: true,
-        });
-        editor.editingSubcategoryId = id;
-      } else if (editor.draft.mode !== "subcategories") {
+      if (editor.draft.mode !== "subcategories") {
         editor.editingSubcategoryId = null;
       }
-      rerenderEditorLocally();
+      updateEditorModeLocally(button);
       break;
     }
     case "pick-duration-unit":
       if (!editor || !button.dataset.unit) return;
       readDraftInputs();
       editor.draft.durationUnit = button.dataset.unit as DurationInputUnit;
-      rerenderEditorLocally();
+      updateDurationUnitLocally();
       break;
     case "add-draft-subcategory": {
       if (!editor) return;
@@ -1685,9 +1787,11 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
         isNew: true,
       });
       editor.editingSubcategoryId = id;
-      rerenderEditorLocally();
+      updateSubcategoriesRegion();
       window.requestAnimationFrame(() =>
-        document.querySelector<HTMLInputElement>(`#sub-name-${id}`)?.focus(),
+        document
+          .querySelector<HTMLInputElement>(`#sub-name-${id}`)
+          ?.focus({ preventScroll: true }),
       );
       break;
     }
@@ -1695,13 +1799,13 @@ const handleClick = async (event: MouseEvent): Promise<void> => {
       if (!editor || !button.dataset.subcategory) return;
       readDraftInputs();
       editor.editingSubcategoryId = button.dataset.subcategory;
-      rerenderEditorLocally();
+      updateSubcategoriesRegion(button.dataset.subcategory);
       window.requestAnimationFrame(() =>
         document
           .querySelector<HTMLInputElement>(
             `#sub-name-${button.dataset.subcategory}`,
           )
-          ?.focus(),
+          ?.focus({ preventScroll: true }),
       );
       break;
     case "finish-draft-subcategory":

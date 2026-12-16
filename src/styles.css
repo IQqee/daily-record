@@ -2567,3 +2567,16 @@ body.is-reordering {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* One-shot editor entrance and stable local updates */
+.editor-modal {
+  animation: none;
+}
+
+.editor-layer.is-entering .editor-modal {
+  animation: editor-in 190ms cubic-bezier(0.22, 0.78, 0.3, 1) both;
+}
+
+.editor-body {
+  overflow-anchor: none;
+}

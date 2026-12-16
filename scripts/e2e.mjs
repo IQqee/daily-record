@@ -641,6 +641,37 @@ const prepareScreenshot = async (page) => {
   await page.waitForTimeout(220);
 };
 
+const captureEditorIdentity = async (page) => {
+  await page.waitForTimeout(260);
+  const selectors = {
+    layer: ".editor-layer",
+    modal: ".editor-modal",
+    header: ".editor-header",
+    body: ".editor-body",
+    footer: ".editor-footer",
+  };
+  const nodes = {};
+  for (const [name, selector] of Object.entries(selectors)) {
+    nodes[name] = await page.locator(selector).elementHandle();
+  }
+  const box = await page.locator(".editor-modal").boundingBox();
+  return { nodes, top: box.y, height: box.height };
+};
+
+const assertEditorIdentity = async (page, snapshot, message) => {
+  for (const [name, handle] of Object.entries(snapshot.nodes)) {
+    assert.equal(
+      await handle.evaluate((node) => node.isConnected),
+      true,
+      `${message}: ${name} was replaced`,
+    );
+  }
+  assert.equal(await page.locator(".editor-layer.is-entering").count(), 0, `${message}: entrance replayed`);
+  const box = await page.locator(".editor-modal").boundingBox();
+  assert.ok(Math.abs(box.y - snapshot.top) <= 0.5, `${message}: modal top moved`);
+  assert.ok(Math.abs(box.height - snapshot.height) <= 0.5, `${message}: modal height changed`);
+};
+
 const createSection = async (page, options) => {
   await clickAction(page, "create-section");
   await page.locator("#section-name").fill(options.name);
@@ -876,6 +907,7 @@ const main = async () => {
   await clickAction(page, "first-section");
   assert.equal(await page.locator("#section-name").getAttribute("placeholder"), null);
   await assertRedesignedState(page, "section editor");
+  const firstEditorIdentity = await captureEditorIdentity(page);
   assert.deepEqual(
     await page.locator(".color-list").first().locator(".color-row").evaluateAll((rows) =>
       rows.map((row) => ({
@@ -904,13 +936,17 @@ const main = async () => {
   await page
     .locator('[data-action="pick-section-color"][data-color="#66D83B"]')
     .click();
+  await assertEditorIdentity(page, firstEditorIdentity, "standard section color");
   let card = page.locator(".subcategory-edit-card");
   await card.locator("input[data-draft-sub-name]").fill("基础护肤");
   await card
     .locator('[data-action="pick-draft-sub-color"][data-color="#FB2A68"]')
     .click();
+  await assertEditorIdentity(page, firstEditorIdentity, "standard subcategory color");
   await clickAction(page, "finish-draft-subcategory");
+  await assertEditorIdentity(page, firstEditorIdentity, "finish subcategory");
   await clickAction(page, "add-draft-subcategory");
+  await assertEditorIdentity(page, firstEditorIdentity, "add subcategory");
   card = page.locator(".subcategory-edit-card");
   await card.locator("input[data-draft-sub-name]").fill("面膜");
   await card
@@ -930,6 +966,7 @@ const main = async () => {
   assert.equal(await maskCustomTrigger.locator(".color-row-check").innerText(), "✓");
   await page.locator('.custom-color-header [data-action="close-custom-color"]').click();
   await page.locator(".custom-color-dialog").waitFor({ state: "detached" });
+  await assertEditorIdentity(page, firstEditorIdentity, "custom subcategory color");
   assert.equal(
     await card.locator(".color-row-custom .color-row-swatch").evaluate(
       (el) => getComputedStyle(el).backgroundColor,
@@ -937,6 +974,7 @@ const main = async () => {
     "rgb(88, 86, 214)",
   );
   await clickAction(page, "finish-draft-subcategory");
+  await assertEditorIdentity(page, firstEditorIdentity, "finish custom subcategory");
   assert.equal(await page.locator(".field-help").count(), 0);
   assert.doesNotMatch(await page.locator(".editor-modal").innerText(), /每天可以选择多个/);
   await clickAction(page, "save-section");
@@ -984,7 +1022,7 @@ const main = async () => {
   const calendarScrollBeforeSheet = await page
     .locator(".calendar-scroll")
     .evaluate((el) => el.scrollTop);
-  await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
+  await page.locator('[data-action="open-day"][data-date="2026-12-16"]').click();
   await page.locator(".bottom-sheet").waitFor();
   assert.ok(
     Math.abs(
@@ -1036,12 +1074,12 @@ const main = async () => {
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
   await wideTabsStyle.evaluate((element) => element.remove());
   await page.evaluate(() => document.documentElement.classList.remove("test-wide-tabs"));
-  let todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
+  let todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText();
   assert.match(todayCellText, /基础护肤/);
   assert.match(todayCellText, /面膜/);
   assert.doesNotMatch(todayCellText, /饮水|阅读|1500ml/);
   const calendarChipColors = await page
-    .locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip')
+    .locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip')
     .evaluateAll((items) =>
       items.map((item) => ({
         text: item.textContent.trim(),
@@ -1115,7 +1153,7 @@ const main = async () => {
 
   await switchSection(page, "饮水");
   assert.match(await page.locator(".section-tab.is-active").innerText(), /饮水/);
-  await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
+  await page.locator('[data-action="open-day"][data-date="2026-12-16"]').click();
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator(".subcategory-choice").count(), 0);
   await page.waitForTimeout(240);
@@ -1137,7 +1175,7 @@ const main = async () => {
   assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - quantitySheetTop) <= 0.5);
   await quantityGroup.locator('[data-action="clear-entry"]').click();
   let confirm = page.locator(".confirm-card");
-  assert.match(await confirm.innerText(), /清除 2026年12月15日「饮水」的记录/);
+  assert.match(await confirm.innerText(), /清除 2026年12月16日「饮水」的记录/);
   await confirm.locator('[data-confirm-result="cancel"]').click();
   assert.equal(await page.locator(".record-group [data-record-quantity]").inputValue(), "1500");
   await page.locator('.record-group [data-action="clear-entry"]').click();
@@ -1155,13 +1193,13 @@ const main = async () => {
   await page.waitForTimeout(160);
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
-  todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
+  todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText();
   assert.match(todayCellText, /1500ml/);
   assert.doesNotMatch(todayCellText, /饮水 1500ml/);
   assert.doesNotMatch(todayCellText, /基础护肤|面膜|阅读/);
 
   await switchSection(page, "阅读");
-  await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
+  await page.locator('[data-action="open-day"][data-date="2026-12-16"]').click();
   assert.equal(await page.locator(".record-group").count(), 1);
   assert.equal(await page.locator("[data-record-quantity]").count(), 0);
   assert.equal(await page.locator(".sheet-header .eyebrow").innerText(), "2026年");
@@ -1203,13 +1241,13 @@ const main = async () => {
   assert.ok(Math.abs((await page.locator(".bottom-sheet").boundingBox()).y - durationSheetTop) <= 0.5);
   await page.locator('.sheet-header [data-action="close-sheet"]').click();
   await page.locator(".bottom-sheet").waitFor({ state: "detached" });
-  todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
+  todayCellText = await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText();
   assert.match(todayCellText, /1时20分/);
   assert.doesNotMatch(todayCellText, /阅读 1时20分/);
   assert.doesNotMatch(todayCellText, /基础护肤|面膜|饮水/);
   assert.ok(
     (await page
-      .locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip')
+      .locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip')
       .evaluate((el) => el.getBoundingClientRect().height)) <= 23,
   );
   await prepareScreenshot(page);
@@ -1221,7 +1259,7 @@ const main = async () => {
   await switchSection(page, "护肤");
   assert.equal(await page.locator(".year-title").innerText(), "2026年");
   assert.equal(await page.locator(".month-title").innerText(), "12月");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /基础护肤/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /基础护肤/);
   await switchSection(page, "阅读");
   assert.equal(await page.locator(".year-title").innerText(), "2027年");
   assert.equal(await page.locator(".month-title").innerText(), "1月");
@@ -1231,15 +1269,15 @@ const main = async () => {
 
   await page.reload({ waitUntil: "networkidle" });
   assert.match(await page.locator(".section-tab.is-active").innerText(), /护肤/);
-  const reloadedText = await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText();
+  const reloadedText = await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText();
   assert.match(reloadedText, /基础护肤/);
   assert.doesNotMatch(reloadedText, /饮水|阅读/);
   await switchSection(page, "饮水");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1500ml/);
-  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /饮水 1500ml/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /1500ml/);
+  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /饮水 1500ml/);
   await switchSection(page, "阅读");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1时20分/);
-  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /阅读 1时20分/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /1时20分/);
+  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /阅读 1时20分/);
 
   await clickAction(page, "open-settings");
   const sectionRow = (name) => page.locator(".section-row").filter({ hasText: name });
@@ -1253,6 +1291,7 @@ const main = async () => {
     .locator('[data-action="edit-section"]')
     .evaluate((button) => button.click());
   await page.locator(".editor-modal").waitFor();
+  const waterEditorIdentity = await captureEditorIdentity(page);
   assert.equal(
     await page.locator(".settings-scroll").evaluate((element) => element.scrollTop),
     settingsScrollTest,
@@ -1261,12 +1300,55 @@ const main = async () => {
     element.scrollTop = Math.min(150, element.scrollHeight - element.clientHeight);
     return element.scrollTop;
   });
+  assert.ok(editorScrollTest > 0);
+  const clickModeAndCheckAnchor = async (mode) => {
+    const button = page.locator(`[data-action="pick-mode"][data-mode="${mode}"]`);
+    const before = (await button.boundingBox()).y;
+    await button.evaluate((element) => element.click());
+    await page.waitForTimeout(40);
+    const after = (await page.locator(`[data-action="pick-mode"][data-mode="${mode}"]`).boundingBox()).y;
+    assert.ok(Math.abs(after - before) <= 1, `mode ${mode} moved from ${before} to ${after}`);
+    await assertEditorIdentity(page, waterEditorIdentity, `mode ${mode}`);
+  };
+  await clickModeAndCheckAnchor("duration");
+  for (const unit of ["hours", "minutes", "hours"]) {
+    const button = page.locator(`[data-action="pick-duration-unit"][data-unit="${unit}"]`);
+    const before = (await button.boundingBox()).y;
+    await button.evaluate((element) => element.click());
+    const after = (await page.locator(`[data-action="pick-duration-unit"][data-unit="${unit}"]`).boundingBox()).y;
+    assert.ok(Math.abs(after - before) <= 0.5);
+    await assertEditorIdentity(page, waterEditorIdentity, `duration unit ${unit}`);
+  }
+  await clickModeAndCheckAnchor("subcategories");
+  const firstTemporaryInput = page.locator(".subcategory-edit-card input[data-draft-sub-name]");
+  await firstTemporaryInput.fill("临时亚类");
+  await clickAction(page, "finish-draft-subcategory");
+  await assertEditorIdentity(page, waterEditorIdentity, "finish temporary subcategory");
+  await clickAction(page, "add-draft-subcategory");
+  await page.locator(".subcategory-edit-card input[data-draft-sub-name]").fill("待移除");
+  await assertEditorIdentity(page, waterEditorIdentity, "add temporary subcategory");
   await page
-    .locator('[data-action="pick-mode"][data-mode="quantity"]')
-    .evaluate((button) => button.click());
-  assert.equal(
-    await page.locator(".editor-body").evaluate((element) => element.scrollTop),
-    editorScrollTest,
+    .locator('.subcategory-edit-card [data-action="remove-draft-subcategory"]')
+    .click();
+  await assertEditorIdentity(page, waterEditorIdentity, "remove new subcategory");
+  await page
+    .locator(".subcategory-row")
+    .filter({ hasText: "临时亚类" })
+    .locator('[data-action="edit-draft-subcategory"]')
+    .click();
+  await assertEditorIdentity(page, waterEditorIdentity, "edit temporary subcategory");
+  await clickAction(page, "finish-draft-subcategory");
+  await page
+    .locator(".subcategory-row")
+    .filter({ hasText: "临时亚类" })
+    .locator('[data-action="remove-draft-subcategory"]')
+    .click();
+  await assertEditorIdentity(page, waterEditorIdentity, "remove temporary subcategory");
+  await clickModeAndCheckAnchor("duration");
+  await clickModeAndCheckAnchor("quantity");
+  assert.ok(
+    (await page.locator(".editor-body").evaluate((element) => element.scrollTop)) > 0,
+    "editor scrollTop was reset to zero",
   );
   await page
     .locator('.editor-footer [data-action="close-editor"]')
@@ -1477,14 +1559,14 @@ const main = async () => {
     "rgb(251, 149, 3)",
   );
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "基础护肤" }).evaluate((el) => getComputedStyle(el).backgroundColor),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').filter({ hasText: "基础护肤" }).evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(255, 205, 214)",
   );
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "面膜" }).evaluate((el) => getComputedStyle(el).backgroundColor),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').filter({ hasText: "面膜" }).evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(215, 214, 245)",
   );
-  await page.locator('[data-action="open-day"][data-date="2026-12-15"]').click();
+  await page.locator('[data-action="open-day"][data-date="2026-12-16"]').click();
   const maskChoice = page.getByRole("button", { name: "面膜", exact: true });
   assert.equal(
     await maskChoice.evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -1516,7 +1598,7 @@ const main = async () => {
     "rgb(0, 199, 190)",
   );
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate((el) => getComputedStyle(el).backgroundColor),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(194, 242, 239)",
   );
   await switchSection(page, "阅读");
@@ -1525,7 +1607,7 @@ const main = async () => {
     "rgb(161, 135, 98)",
   );
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate((el) => getComputedStyle(el).backgroundColor),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(232, 226, 217)",
   );
 
@@ -1533,13 +1615,13 @@ const main = async () => {
   const downloadPromise = page.waitForEvent("download");
   await clickAction(page, "export-data");
   const download = await downloadPromise;
-  assert.equal(download.suggestedFilename(), "日常记录备份-2026-12-15.json");
+  assert.equal(download.suggestedFilename(), "日常记录备份-2026-12-16.json");
   const backupPath = resolve(artifacts, download.suggestedFilename());
   await download.saveAs(backupPath);
   const exported = JSON.parse(readFileSync(backupPath, "utf8"));
   assert.equal(exported.format, "daily-record-backup");
   assert.equal(exported.version, 1);
-  assert.equal(exported.exportedOn, "2026-12-15");
+  assert.equal(exported.exportedOn, "2026-12-16");
   assert.equal(exported.data.sections.length, 3);
   assert.equal(exported.data.entries.length, 3);
   assert.deepEqual(
@@ -1670,23 +1752,23 @@ const main = async () => {
     ["饮水", "阅读", "护肤"],
   );
   const restoredText = await page
-    .locator('[data-action="open-day"][data-date="2026-12-15"]')
+    .locator('[data-action="open-day"][data-date="2026-12-16"]')
     .innerText();
   assert.match(restoredText, /1500ml/);
   assert.doesNotMatch(restoredText, /基础护肤|面膜|1时20分|饮水 1500ml/);
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate(
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     ),
     "rgb(194, 242, 239)",
   );
   await switchSection(page, "阅读");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /1时20分/);
-  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /阅读 1时20分/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /1时20分/);
+  assert.doesNotMatch(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /阅读 1时20分/);
   await switchSection(page, "护肤");
-  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(), /基础护肤/);
+  assert.match(await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(), /基础护肤/);
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').filter({ hasText: "面膜" }).evaluate(
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').filter({ hasText: "面膜" }).evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     ),
     "rgb(215, 214, 245)",
@@ -1717,18 +1799,18 @@ const main = async () => {
     true,
   );
   assert.match(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(),
     /1500ml/,
   );
   assert.equal(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"] .record-chip').evaluate(
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"] .record-chip').evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     ),
     "rgb(194, 242, 239)",
   );
   await switchSection(page, "阅读");
   assert.match(
-    await page.locator('[data-action="open-day"][data-date="2026-12-15"]').innerText(),
+    await page.locator('[data-action="open-day"][data-date="2026-12-16"]').innerText(),
     /1时20分/,
   );
   await context.setOffline(false);
